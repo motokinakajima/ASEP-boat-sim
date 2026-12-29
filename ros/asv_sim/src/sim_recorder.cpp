@@ -10,6 +10,7 @@
 
 // Writes one CSV per boat: where it really was, where it thought it was, and what it decided.
 // Also tells the run script when all of the boat's nodes are up, and ends the launch when time is up.
+// timing_*.json says whether the nodes kept up with the simulation: messages are dropped when they did not.
 class SimRecorder : public rclcpp::Node {
 public:
     SimRecorder() : Node("sim_recorder") {
@@ -19,22 +20,26 @@ public:
         stop_at_s_ = this->declare_parameter("stop_at_s", 0.0);
         expected_nodes_ = this->declare_parameter("expected_nodes", std::vector<std::string>{});
         ready_path_ = dir + "/ready_" + id;
+        timing_path_ = dir + "/timing_" + id + ".json";
 
         csv_.open(dir + "/boat" + id + ".csv");
         csv_ << "t,x,y,yaw,v,w,est_x,est_y,scalar,desired_x,desired_y,avoid_x,avoid_y,cohesion_x,cohesion_y,descent_x,descent_y,pwm_port,pwm_starboard\n";
 
         const auto latest = rclcpp::QoS(rclcpp::KeepLast(1)).best_effort();
         estimate_sub_ = this->create_subscription<nav_msgs::msg::Odometry>("state/odom", latest,
-            [this](const nav_msgs::msg::Odometry::SharedPtr msg) { estimate_ = *msg; });
+            [this](const nav_msgs::msg::Odometry::SharedPtr msg) { estimate_ = *msg; ++estimate_count_; });
         scalar_sub_ = this->create_subscription<std_msgs::msg::Float64>("scalar", latest,
             [this](const std_msgs::msg::Float64::SharedPtr msg) { scalar_ = msg->data; });
         pwm_sub_ = this->create_subscription<msgs::msg::MotorPwm>("cmd/motor_pwm", latest,
-            [this](const msgs::msg::MotorPwm::SharedPtr msg) { pwm_ = *msg; });
+            [this](const msgs::msg::MotorPwm::SharedPtr msg) { pwm_ = *msg; ++pwm_count_; });
 
         const std::array<const char*, 4> topics = {"cmd/desired_vel", "debug/avoidance", "debug/cohesion", "debug/descent"};
         for (size_t i = 0; i < topics.size(); ++i) {
             vector_subs_[i] = this->create_subscription<geometry_msgs::msg::Vector3Stamped>(topics[i], latest,
-                [this, i](const geometry_msgs::msg::Vector3Stamped::SharedPtr msg) { vectors_[i] = msg->vector; });
+                [this, i](const geometry_msgs::msg::Vector3Stamped::SharedPtr msg) {
+                    vectors_[i] = msg->vector;
+                    if (i == 0) ++desired_count_;
+                });
         }
         truth_sub_ = this->create_subscription<nav_msgs::msg::Odometry>("sim/truth", rclcpp::QoS(10),
             std::bind(&SimRecorder::truth_callback, this, std::placeholders::_1));
@@ -44,9 +49,12 @@ public:
 
 private:
     double period_, stop_at_s_, next_ = 0.0;
-    std::string ready_path_;
+    std::string ready_path_, timing_path_;
     std::vector<std::string> expected_nodes_;
     std::ofstream csv_;
+
+    int pwm_count_ = 0, desired_count_ = 0, estimate_count_ = 0, truth_count_ = 0;
+    double first_t_ = 0.0, estimate_age_sum_ = 0.0;
 
     nav_msgs::msg::Odometry estimate_;
     double scalar_ = std::nan("");
@@ -71,6 +79,13 @@ private:
 
     void truth_callback(const nav_msgs::msg::Odometry::SharedPtr msg) {
         const double t = rclcpp::Time(msg->header.stamp).seconds();
+        if (t < 5.0) {              // the EKF is still starting
+            pwm_count_ = desired_count_ = estimate_count_ = 0;
+            first_t_ = t;
+        } else {
+            ++truth_count_;
+            estimate_age_sum_ += t - rclcpp::Time(estimate_.header.stamp).seconds();
+        }
         if (t + 1e-9 >= next_) {
             while (next_ <= t + 1e-9) next_ += period_;
             const auto& p = msg->pose.pose.position;
@@ -84,6 +99,11 @@ private:
         }
         if (stop_at_s_ > 0.0 && t >= stop_at_s_) {
             csv_.close();
+            const double span = t - first_t_;
+            std::ofstream(timing_path_) << "{\"pwm_hz\": " << pwm_count_ / span
+                                        << ", \"desired_hz\": " << desired_count_ / span
+                                        << ", \"estimate_hz\": " << estimate_count_ / span
+                                        << ", \"estimate_age_ms\": " << 1000.0 * estimate_age_sum_ / truth_count_ << "}\n";
             rclcpp::shutdown();
         }
     }

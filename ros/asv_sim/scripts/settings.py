@@ -1,8 +1,14 @@
 """Reads config/default.yaml, applies the changes for one run, and turns the result into
-the two things a run needs: a Gazebo world and the ROS parameters."""
+the two things a run needs: a Gazebo world and the ROS parameters.
+
+  python3 settings.py --config real.yaml --set run.seed=3     shows the three boats that seed 3 builds
+"""
+import argparse
 import copy
+import json
 import math
 import pathlib
+import random
 
 import yaml
 
@@ -65,8 +71,51 @@ def field(settings):
 
 
 def starts(settings):
-    s = float(settings["field"]["scale"])
-    return {b: (settings["start"][b][0] * s, settings["start"][b][1] * s, settings["start"][b][2]) for b in BOATS}
+    """Where each boat begins: x, y, heading. Shrinks with the field."""
+    start, s = settings["start"], float(settings["field"]["scale"])
+    chosen = {b: tuple(start[b]) for b in BOATS}
+    if settings["replay"]:
+        recorded = json.loads(pathlib.Path(settings["replay"]).read_text())
+        return {b: tuple(recorded[b]["start"]) for b in BOATS}
+    if start["random_box"]:
+        west, east, south, north = start["random_box"]
+        rng = random.Random(settings["run"]["seed"])     # same seed, same starts, whatever the condition
+        while True:
+            chosen = {b: (rng.uniform(west, east), rng.uniform(south, north), rng.uniform(-180, 180)) for b in BOATS}
+            points = [chosen[b][:2] for b in BOATS]
+            if min(math.dist(p, q) for i, p in enumerate(points) for q in points[:i]) >= start["random_gap_m"]:
+                break
+    return {b: (x * s, y * s, yaw) for b, (x, y, yaw) in chosen.items()}
+
+
+def traits(settings):
+    """What makes each boat a little different from the drawing. Drawn from the seed and the widths in `spread`,
+    so every method that is tried with the same seed gets the same three boats."""
+    spread, out = settings["spread"], {}
+    for boat in BOATS:
+        rng = random.Random(f"traits {settings['run']['seed']} {boat}")
+        unit = lambda: max(-2.0, min(2.0, rng.gauss(0.0, 1.0)))     # nothing beyond two standard deviations
+        # Every number is drawn even when its width is 0, so changing one width never moves the others.
+        port, starboard, deadband, mass, drag, yaw, gps = (unit(), unit(), unit(), unit(), unit(), unit(), rng.random())
+        low, high = spread["gps_drift_m"] or (settings["gps"]["own_drift_m"],) * 2
+        out[boat] = {
+            "port_gain": 1.0 + spread["thrust"] * port,
+            "starboard_gain": 1.0 + spread["thrust"] * starboard,
+            "deadband": max(0.0, settings["thruster"]["deadband"] + spread["deadband"] * deadband),
+            "mass": settings["boat"]["mass"] * (1.0 + spread["mass"] * mass),
+            "drag": 1.0 + spread["drag"] * drag,
+            "yaw_offset_deg": spread["yaw_offset_deg"] * yaw,
+            "own_drift_m": low * (high / low) ** gps if low > 0.0 else 0.0,      # as likely 0.3 to 1 as 1 to 3.3
+        }
+    return out
+
+
+def replay(settings, boat):
+    """A recorded manual drive, or nothing: {"boat1": {"start": [x, y, yaw], "commands": [[t, lin, ang], ...]}, ...}"""
+    if not settings["replay"]:
+        return {}
+    rows = json.loads(pathlib.Path(settings["replay"]).read_text())[boat]["commands"]
+    return {f"replay.{name}": [float(row[i]) for row in rows] for i, name in enumerate(("t", "lin", "ang"))}
 
 
 def swarm(settings):
@@ -87,15 +136,18 @@ def ros_params(settings, boat):
     run, number = settings["run"], BOATS.index(boat) + 1
     datum = site(settings)["lookout"]["ros__parameters"]
     truth = settings["field"]["measured_at"] == "truth"
-    imu = dict(settings["imu"], yaw_bias_deg=settings["imu"]["yaw_bias_deg"][boat])
-    thruster = {k: (v[boat] if isinstance(v, dict) else v) for k, v in settings["thruster"].items()}
+    mine = traits(settings)[boat]
+    thruster = dict(settings["thruster"], **{k: mine[k] for k in ("port_gain", "starboard_gain", "deadband")})
+    imu = dict(settings["imu"], yaw_offset_deg=mine["yaw_offset_deg"])
+    gps = dict(settings["gps"], own_drift_m=mine["own_drift_m"])
 
     bridge = {"seed": int(run["seed"]), "arm_at_s": float(run["arm_at_s"]),
               "origin_lat": datum["origin_lat"], "origin_lon": datum["origin_lon"],
               "probe.period_s": float(settings["field"]["probe_period_s"]) if truth else 0.0}
-    for name, values in (("thruster", thruster), ("imu", imu), ("gps", settings["gps"]), ("lora", settings["lora"])):
+    for name, values in (("thruster", thruster), ("imu", imu), ("gps", gps), ("lora", settings["lora"])):
         bridge.update(flatten(name, values))
     bridge.update(field(settings))
+    bridge.update(replay(settings, boat))
 
     nodes = {
         "sim_bridge": bridge,
@@ -117,14 +169,26 @@ def world(settings):
     boat_text = (PACKAGE / "worlds" / "boat.sdf.in").read_text()
     world_text = (PACKAGE / "worlds" / "pond.sdf.in").read_text()
     volume = 2.0 * math.pi * b["hull_radius"] ** 2 * b["hull_length"]
-    if b["mass"] + 0.1 >= 1000.0 * volume:
-        raise ValueError(f"the boat sinks: {b['mass']} kg on hulls that carry {1000 * volume:.1f} kg")
     boats = []
     for name, (x, y, yaw) in starts(settings).items():
+        mine = traits(settings)[name]
+        heavier = mine["mass"] / b["mass"]
+        if mine["mass"] + 0.1 >= 1000.0 * volume:
+            raise ValueError(f"{name} sinks: {mine['mass']:.1f} kg on hulls that carry {1000 * volume:.1f} kg")
         boats.append(boat_text.format(
             name=name, color=COLORS[name], x=x, y=y, z=0.0, yaw=math.radians(yaw),
             half_spacing=b["hull_spacing"] / 2.0, prop_half=b["prop_spacing"] / 2.0,
             current_x=settings["current"][0], current_y=settings["current"][1], truth_hz=run["truth_hz"],
-            **{k: b[k] for k in ("mass", "hull_radius", "hull_length", "prop_back", "prop_down", "ixx", "iyy", "izz",
-                                 "drag_x", "drag_xx", "drag_y", "drag_yy", "drag_r", "drag_rr")}))
+            **{k: b[k] for k in ("hull_radius", "hull_length", "prop_back", "prop_down")},
+            **{k: b[k] * heavier for k in ("mass", "ixx", "iyy", "izz")},
+            **{k: b[k] * mine["drag"] for k in ("drag_x", "drag_xx", "drag_y", "drag_yy", "drag_r", "drag_rr")}))
     return world_text.format(step_s=run["step_s"], speed=run["speed"], boats="\n".join(boats))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--config", nargs="*", default=[])
+    parser.add_argument("--set", nargs="*", default=[], dest="sets")
+    args = parser.parse_args()
+    for boat, mine in traits(load(args.config, args.sets)).items():
+        print(boat, ", ".join(f"{k} {v:.2f}" for k, v in mine.items()))

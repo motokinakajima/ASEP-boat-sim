@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- Filled in by scripts/make_world.py. East = x, north = y, water surface at z = 0. -->
+<!-- Filled in by scripts/settings.py. East = x, north = y, water surface at z = 0. -->
 <sdf version="1.9">
   <world name="pond">
     <physics name="step" type="dart">

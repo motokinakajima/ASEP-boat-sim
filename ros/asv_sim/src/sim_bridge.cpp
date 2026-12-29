@@ -8,6 +8,7 @@ SimBridge::SimBridge() : Node("sim_bridge"),
     common_rng_(static_cast<uint32_t>(seed_) * 10u),
     own_drift_x_(gps_own_drift_m_, gps_drift_tau_s_), own_drift_y_(gps_own_drift_m_, gps_drift_tau_s_),
     common_drift_x_(gps_common_drift_m_, gps_drift_tau_s_), common_drift_y_(gps_common_drift_m_, gps_drift_tau_s_),
+    yaw_drift_(yaw_drift_rad_, yaw_drift_tau_s_),
     probe_schedule_(probe_period_s_),
     lora_tx_schedule_(lora_period_s_, my_id_ * lora_period_s_ / boat::ids::NUM_IDS),
     ground_station_schedule_(lora_ground_station_ ? lora_period_s_ : 0.0) {
@@ -61,18 +62,22 @@ void SimBridge::truth_callback(const nav_msgs::msg::Odometry::SharedPtr msg) {
     clock_pub_->publish(clock_msg);
 
     const double t = truth_.t;
+    gps_past_.push_back(truth_);
+    while (gps_past_.size() > 1 && gps_past_[1].t <= t - gps_delay_s_ + 1e-9) gps_past_.pop_front();
+
     if (imu_schedule_.due(t)) publish_imu();
     if (gps_schedule_.due(t)) publish_gps();
     if (probe_schedule_.due(t)) publish_probe();
     if (lora_tx_schedule_.due(t)) lora_transmit();
     lora_receive();
     if (!armed_sent_ && t >= arm_at_s_) send_start_commands();
+    if (armed_sent_) send_replay_commands();
 }
 
 // ---- sensors ----------------------------------------------------------------
 
 void SimBridge::publish_imu() {
-    measured_yaw_ = truth_.yaw + yaw_bias_rad_ + asv_sim::white(yaw_white_rad_, own_rng_);
+    measured_yaw_ = truth_.yaw + yaw_offset_rad_ + yaw_drift_.step(0.02, own_rng_) + asv_sim::white(yaw_white_rad_, own_rng_);
 
     sensor_msgs::msg::Imu msg;
     msg.header.stamp = stamp();
@@ -90,8 +95,9 @@ void SimBridge::publish_imu() {
 
 void SimBridge::publish_gps() {
     constexpr double DT = 0.2;
-    const double x = truth_.x + own_drift_x_.step(DT, own_rng_) + common_drift_x_.step(DT, common_rng_) + asv_sim::white(gps_white_m_, own_rng_);
-    const double y = truth_.y + own_drift_y_.step(DT, own_rng_) + common_drift_y_.step(DT, common_rng_) + asv_sim::white(gps_white_m_, own_rng_);
+    const Truth& seen = gps_past_.front();
+    const double x = seen.x + own_drift_x_.step(DT, own_rng_) + common_drift_x_.step(DT, common_rng_) + asv_sim::white(gps_white_m_, own_rng_);
+    const double y = seen.y + own_drift_y_.step(DT, own_rng_) + common_drift_y_.step(DT, common_rng_) + asv_sim::white(gps_white_m_, own_rng_);
 
     double lat, lon, h;
     local_proj_.Reverse(x, y, 0.0, lat, lon, h);
@@ -111,8 +117,8 @@ void SimBridge::publish_gps() {
     fix_msg.position_covariance_type = sensor_msgs::msg::NavSatFix::COVARIANCE_TYPE_APPROXIMATED;
     gps_fix_pub_->publish(fix_msg);
 
-    const double v_east = truth_.v_east + asv_sim::white(gps_vel_white_, own_rng_);
-    const double v_north = truth_.v_north + asv_sim::white(gps_vel_white_, own_rng_);
+    const double v_east = seen.v_east + asv_sim::white(gps_vel_white_, own_rng_);
+    const double v_north = seen.v_north + asv_sim::white(gps_vel_white_, own_rng_);
     const double cy = std::cos(measured_yaw_), sy = std::sin(measured_yaw_);
 
     geometry_msgs::msg::TwistWithCovarianceStamped vel_msg;
@@ -146,8 +152,9 @@ double SimBridge::pwm_to_thrust(uint16_t pwm, double gain) const {
     if (gate_state_ != boat::mode::GateState::ENABLED) return 0.0;
     const double half_range = boat::esc::PWM_MAX_US - boat::esc::PWM_NEUTRAL_US;
     const double u = std::clamp((static_cast<double>(pwm) - boat::esc::PWM_NEUTRAL_US) / half_range, -1.0, 1.0);
-    if (std::abs(u) < deadband_) return 0.0;
-    return u * max_thrust_n_ * gain;
+    if (std::abs(u) <= deadband_) return 0.0;
+    const double strength = std::pow((std::abs(u) - deadband_) / (1.0 - deadband_), power_);
+    return gain * max_thrust_n_ * (u > 0.0 ? strength : -reverse_ * strength);
 }
 
 // Same rule as update_gate_state() in the firmware: the gate opens on a 0 -> 1 change.
@@ -179,10 +186,21 @@ void SimBridge::send_start_commands() {
 
     wirelink::msg::lora::SetMode set_mode;
     set_mode.rx_id = my_id_;
-    set_mode.mode = static_cast<uint8_t>(boat::mode::Mode::AUTONOMOUS);
+    set_mode.mode = static_cast<uint8_t>(replay_t_.empty() ? boat::mode::Mode::AUTONOMOUS : boat::mode::Mode::MANUAL);
     set_mode.armed = static_cast<uint8_t>(boat::mode::ArmedState::ARMED);
     send_command(set_mode);
     armed_sent_ = true;
+}
+
+// The stick movements of a recorded drive. mode_manager holds the last one until the next arrives.
+void SimBridge::send_replay_commands() {
+    for (; replay_next_ < replay_t_.size() && arm_at_s_ + replay_t_[replay_next_] <= truth_.t; ++replay_next_) {
+        wirelink::msg::lora::Command command;
+        command.rx_id = my_id_;
+        command.lin_vel = static_cast<int16_t>(std::lround(replay_lin_[replay_next_] * 1000.0));
+        command.ang_vel = static_cast<int16_t>(std::lround(replay_ang_[replay_next_] * 1000.0));
+        send_command(command);
+    }
 }
 
 // ---- LoRa -------------------------------------------------------------------
@@ -213,13 +231,13 @@ void SimBridge::lora_callback(const sensor_msgs::msg::NavSatFix::SharedPtr msg) 
 
 // The firmware sends the whole table to the Pi after every packet it hears, the ground station's included.
 void SimBridge::lora_receive() {
-    while (!in_flight_.empty() && in_flight_.front().arrives_at <= truth_.t + 1e-9) {
-        peer_map_[in_flight_.front().from] = in_flight_.front().peer;
-        in_flight_.pop_front();
-        publish_peer_table();
-    }
     if (ground_station_schedule_.due(truth_.t)
         && std::uniform_real_distribution<double>(0.0, 1.0)(own_rng_) >= lora_loss_) {
+        in_flight_.push_back({truth_.t + lora_delay_s_, 0, std::nullopt});
+    }
+    while (!in_flight_.empty() && in_flight_.front().arrives_at <= truth_.t + 1e-9) {
+        if (in_flight_.front().peer) peer_map_[in_flight_.front().from] = in_flight_.front().peer;
+        in_flight_.pop_front();
         publish_peer_table();
     }
 }

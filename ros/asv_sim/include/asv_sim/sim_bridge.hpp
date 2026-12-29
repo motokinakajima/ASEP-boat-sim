@@ -23,6 +23,7 @@
 #include <deque>
 #include <optional>
 #include <random>
+#include <vector>
 
 // Takes the place of mcu_bridge + the ESP32 + the sensors.
 //
@@ -46,13 +47,18 @@ private:
 
     const double max_thrust_n_ = this->declare_parameter("thruster.max_n", 19.6);
     const double deadband_ = this->declare_parameter("thruster.deadband", 0.0);
+    const double power_ = this->declare_parameter("thruster.power", 1.0);
+    const double reverse_ = this->declare_parameter("thruster.reverse", 1.0);
     const double port_gain_ = this->declare_parameter("thruster.port_gain", 1.0);
     const double starboard_gain_ = this->declare_parameter("thruster.starboard_gain", 1.0);
 
     const double yaw_white_rad_ = this->declare_parameter("imu.yaw_white_deg", 0.0) * M_PI / 180.0;
-    const double yaw_bias_rad_ = this->declare_parameter("imu.yaw_bias_deg", 0.0) * M_PI / 180.0;
+    const double yaw_offset_rad_ = this->declare_parameter("imu.yaw_offset_deg", 0.0) * M_PI / 180.0;
+    const double yaw_drift_rad_ = this->declare_parameter("imu.yaw_drift_deg", 0.0) * M_PI / 180.0;
+    const double yaw_drift_tau_s_ = this->declare_parameter("imu.yaw_drift_tau_s", 600.0);
     const double gyro_white_ = this->declare_parameter("imu.gyro_white_radps", 0.0);
 
+    const double gps_delay_s_ = this->declare_parameter("gps.delay_s", 0.0);
     const double gps_white_m_ = this->declare_parameter("gps.white_m", 0.0);
     const double gps_vel_white_ = this->declare_parameter("gps.vel_white_mps", 0.0);
     const double gps_hdop_ = this->declare_parameter("gps.hdop", 1.0);
@@ -68,18 +74,25 @@ private:
     const double probe_period_s_ = this->declare_parameter("probe.period_s", 0.0);
     asv_sim::GaussianField field_;
 
+    // A recorded manual drive, played back through mode_manager instead of starting the autonomy.
+    const std::vector<double> replay_t_ = this->declare_parameter("replay.t", std::vector<double>{});
+    const std::vector<double> replay_lin_ = this->declare_parameter("replay.lin", std::vector<double>{});
+    const std::vector<double> replay_ang_ = this->declare_parameter("replay.ang", std::vector<double>{});
+
     // ---- state ----
     struct Truth { double t = 0.0, x = 0.0, y = 0.0, yaw = 0.0, v_east = 0.0, v_north = 0.0, w = 0.0; };
     Truth truth_;
     double measured_yaw_ = 0.0;
     int truth_count_ = 0;
     bool armed_sent_ = false;
+    size_t replay_next_ = 0;
 
     GeographicLib::LocalCartesian local_proj_;
 
     std::mt19937 own_rng_;      // different on every boat
     std::mt19937 common_rng_;   // the same on every boat: the part of the GPS error they share
-    asv_sim::Drift own_drift_x_, own_drift_y_, common_drift_x_, common_drift_y_;
+    asv_sim::Drift own_drift_x_, own_drift_y_, common_drift_x_, common_drift_y_, yaw_drift_;
+    std::deque<Truth> gps_past_;    // the GPS answers a little late, so remember where the boat was
 
     boat::mode::GateState gate_state_ = boat::mode::GateState::TRIPPED;
     boat::mode::GateState last_gate_enable_ = boat::mode::GateState::ENABLED;
@@ -91,7 +104,7 @@ private:
     asv_sim::Schedule ground_station_schedule_;
 
     std::optional<sensor_msgs::msg::NavSatFix> self_entry_;
-    struct InFlight { double arrives_at; uint8_t from; msgs::msg::Peer peer; };
+    struct InFlight { double arrives_at; uint8_t from; std::optional<msgs::msg::Peer> peer; };   // no peer: the ground station
     std::deque<InFlight> in_flight_;
     std::array<std::optional<msgs::msg::Peer>, boat::ids::NUM_IDS> peer_map_;
 
@@ -130,6 +143,7 @@ private:
     void lora_receive();
 
     void send_start_commands();
+    void send_replay_commands();
     template <class T> void send_command(T command);
 
     double pwm_to_thrust(uint16_t pwm, double gain) const;

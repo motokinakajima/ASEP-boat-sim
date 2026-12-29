@@ -2,7 +2,7 @@
 """Runs one simulation: Gazebo once, and the boats' own nodes three times.
 
   python3 run_one.py --out results/test
-  python3 run_one.py --out results/drift --config sensors_real.yaml --set gps.own_drift_m=2.0
+  python3 run_one.py --out results/drift --config real.yaml --set gps.own_drift_m=2.0
   python3 run_one.py --out results/look --gui
 """
 import argparse
@@ -11,6 +11,7 @@ import os
 import pathlib
 import signal
 import subprocess
+import threading
 import time
 
 import yaml
@@ -18,6 +19,9 @@ import yaml
 import settings as cfg
 
 START_TIMEOUT_S = 90
+KEPT_UP_HZ = 48.0       # engineer answers every IMU message, 50 a second. Fewer means the PC was too slow.
+
+CANCEL = threading.Event()      # set when the person presses Ctrl-C: every run ends and cleans up after itself
 
 
 def stop(process, first=signal.SIGINT, patience_s=10):
@@ -34,6 +38,10 @@ def stop(process, first=signal.SIGINT, patience_s=10):
             break
         except subprocess.TimeoutExpired:
             continue
+    try:
+        os.killpg(process.pid, signal.SIGKILL)      # now and then a node hangs inside the ROS middleware while it closes
+    except ProcessLookupError:
+        pass
 
 
 def run(settings, out, slot=0, gui=False):
@@ -41,7 +49,7 @@ def run(settings, out, slot=0, gui=False):
     so that runs going on at the same time never hear each other."""
     out = pathlib.Path(out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    for old in out.glob("ready_*"):
+    for old in [*out.glob("ready_*"), *out.glob("timing_*"), *out.glob("run.json")]:
         old.unlink()
     (out / "settings.yaml").write_text(yaml.safe_dump(settings, allow_unicode=True, sort_keys=False))
     (out / "world.sdf").write_text(cfg.world(settings))
@@ -64,6 +72,8 @@ def run(settings, out, slot=0, gui=False):
 
         # Gazebo starts paused. Time begins only when every node of every boat is up.
         while len(list(out.glob("ready_*"))) < len(boats):
+            if CANCEL.is_set():
+                raise RuntimeError("cancelled")
             if time.time() - begin > START_TIMEOUT_S or gazebo.poll() is not None:
                 raise RuntimeError("the nodes did not all start; see log.txt")
             time.sleep(0.2)
@@ -76,12 +86,21 @@ def run(settings, out, slot=0, gui=False):
         simulated = settings["run"]["arm_at_s"] + settings["run"]["duration_s"]
         limit = ready + 60 + 20 * simulated / settings["run"]["speed"]
         while any(b.poll() is None for b in boats):     # each launch ends by itself when its recorder is done
+            if CANCEL.is_set():
+                raise RuntimeError("cancelled")
             if time.time() > limit or gazebo.poll() is not None:
                 raise RuntimeError("the simulation stopped or was far too slow; see log.txt")
             time.sleep(0.2)
         wall = time.time() - ready
+        timing = [json.loads(p.read_text()) for p in sorted(out.glob("timing_*"))]
+        slowest = min(t["pwm_hz"] for t in timing)
         result = {"ok": True, "startup_s": round(ready - begin, 1), "wall_s": round(wall, 1),
-                  "times_real_time": round(simulated / wall, 2)}
+                  "times_real_time": round(simulated / wall, 2),
+                  "pwm_hz": round(slowest, 1),      # 50 when nothing was dropped
+                  "desired_hz": round(min(t["desired_hz"] for t in timing), 1),
+                  "estimate_hz": round(min(t["estimate_hz"] for t in timing), 1),
+                  "estimate_age_ms": round(max(t["estimate_age_ms"] for t in timing)),
+                  "kept_up": slowest >= KEPT_UP_HZ}
     except RuntimeError as error:
         result = {"ok": False, "error": str(error)}
     finally:

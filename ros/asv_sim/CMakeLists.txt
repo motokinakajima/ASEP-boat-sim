@@ -33,6 +33,9 @@ target_link_libraries(sim_recorder PUBLIC rclcpp::rclcpp ${msgs_TARGETS} ${std_m
 install(TARGETS sim_bridge sim_recorder
   DESTINATION lib/${PROJECT_NAME})
 
+install(PROGRAMS scripts/progress.py
+  DESTINATION lib/${PROJECT_NAME})
+
 install(DIRECTORY launch config worlds scripts
   DESTINATION share/${PROJECT_NAME}
   USE_SOURCE_PERMISSIONS

@@ -1,0 +1,13 @@
+# run_batch.pyに渡す計画の書き方。conditions × seeds の全部を回す。
+config: [real.yaml]       # 全部の条件に共通の設定ファイル
+seeds: [1, 2, 3, 4]       # 種が同じなら、どの条件でも同じ3隻が同じ場所から出る
+set:                      # 全部の条件に共通の値
+  run: {duration_s: 220, speed: 1.0}
+conditions:
+  current_method: {}      # 今のコードのまま
+  no_noise:               # 誤差も個体差もないとき
+    set:
+      spread: {thrust: 0.0, deadband: 0.0, mass: 0.0, drag: 0.0, yaw_offset_deg: 0.0, gps_drift_m: null}
+      imu: {yaw_white_deg: 0.0, gyro_white_radps: 0.0}
+      gps: {delay_s: 0.0, white_m: 0.0, vel_white_mps: 0.0}
+      lora: {delay_s: 0.0, loss: 0.0}

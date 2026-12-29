@@ -1,0 +1,18 @@
+# 実機に近づけた誤差と個体差のひとまとまり。数字の根拠はREADMEの表を見てください。
+spread:
+  thrust: 0.12
+  deadband: 0.02
+  mass: 0.05
+  drag: 0.15
+  yaw_offset_deg: 3.0
+  gps_drift_m: [0.3, 10.0]
+imu:
+  yaw_white_deg: 0.5
+  gyro_white_radps: 0.005
+gps:
+  delay_s: 0.4
+  white_m: 0.05
+  vel_white_mps: 0.02
+lora:
+  delay_s: 0.05
+  loss: 0.03
