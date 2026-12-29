@@ -2,7 +2,7 @@
 """Puts what matters of one batch into a single small zip, to hand to someone or to compare_real.py.
 
   python3 pack.py ~/asep_sim_results/november        writes ~/asep_sim_results/november.zip
-  python3 pack.py ~/asep_sim_results/fields 2        only every other second, for long runs
+  python3 pack.py ~/asep_sim_results/fields 5        only every fifth second, for long runs
 
 Inside: tracks.csv (every boat once a second, t = 0 when the autonomy starts), runs.csv (one line per run),
 plan.yaml, all the settings of the first run of every condition, and the end of the log of every run that failed."""
@@ -37,7 +37,7 @@ def main():
         name = {"condition": path.parts[-3], "seed": int(path.parts[-2].split("_")[1])}
         good = result["ok"] and result["kept_up"]
         settings.setdefault(name["condition"], (folder / "settings.yaml").read_text())
-        runs.append({**name, "good": good, **{k: result.get(k) for k in ("times_real_time", "pwm_hz", "desired_hz", "tries", "commit", "error")},
+        runs.append({**name, "good": good, **{k: result.get(k) for k in ("settled", "settled_at_s", "end_s", "times_real_time", "pwm_hz", "desired_hz", "tries", "commit", "error")},
                      "earlier_tries": " | ".join(result.get("earlier_tries", []))})
         if not good:
             logs["_".join(map(str, name.values())) + ".log"] = "\n".join((folder / "log.txt").read_text(errors="replace").splitlines()[-60:])

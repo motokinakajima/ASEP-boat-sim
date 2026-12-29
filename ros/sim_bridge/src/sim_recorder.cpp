@@ -9,7 +9,8 @@
 #include <fstream>
 
 // Writes one CSV per boat: where it really was, where it thought it was, and what it decided.
-// Also tells the run script when all of the boat's nodes are up, and ends the launch when time is up.
+// Also tells the run script when all of the boat's nodes are up, and ends the launch when time is up,
+// or earlier, at the time that the run script writes into the file stop_at (see scripts/settled.py).
 // timing_*.json says whether the nodes kept up with the simulation: messages are dropped when they did not.
 class SimRecorder : public rclcpp::Node {
 public:
@@ -22,6 +23,7 @@ public:
         ready_path_ = dir + "/ready_" + id;
         recording_path_ = dir + "/recording_" + id;
         timing_path_ = dir + "/timing_" + id + ".json";
+        stop_path_ = dir + "/stop_at";
 
         csv_.open(dir + "/boat" + id + ".csv");
         csv_ << "t,x,y,yaw,v,w,est_x,est_y,scalar,desired_x,desired_y,avoid_x,avoid_y,cohesion_x,cohesion_y,descent_x,descent_y,pwm_port,pwm_starboard\n";
@@ -49,8 +51,8 @@ public:
     }
 
 private:
-    double period_, stop_at_s_, next_ = 0.0;
-    std::string ready_path_, recording_path_, timing_path_;
+    double period_, stop_at_s_, next_ = 0.0, next_look_ = 0.0;
+    std::string ready_path_, recording_path_, timing_path_, stop_path_;
     std::vector<std::string> expected_nodes_;
     std::ofstream csv_;
 
@@ -98,6 +100,11 @@ private:
                  << estimate_.pose.pose.position.x << ',' << estimate_.pose.pose.position.y << ',' << scalar_;
             for (const auto& v : vectors_) csv_ << ',' << v.x << ',' << v.y;
             csv_ << ',' << pwm_.pwm_port << ',' << pwm_.pwm_starboard << '\n';
+        }
+        if (t >= next_look_) {
+            next_look_ = t + 1.0;
+            double earlier;
+            if (std::ifstream(stop_path_) >> earlier && (stop_at_s_ <= 0.0 || earlier < stop_at_s_)) stop_at_s_ = earlier;
         }
         if (stop_at_s_ > 0.0 && t >= stop_at_s_) {
             csv_.close();

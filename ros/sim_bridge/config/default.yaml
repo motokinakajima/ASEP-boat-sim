@@ -4,6 +4,7 @@
 run:
   seed: 1               # 乱数の種。同じ値なら誤差の出方が同じ
   duration_s: 300       # 自律に切り替えてからの秒数(シミュの中の時間)
+  until_settled: false  # trueなら、群れが落ち着いたら終わる(決め方はscripts/settled.py)。duration_sは、落ち着かないときの上限になる
   arm_at_s: 60          # 自律に切り替える時刻。EKFの位置は0から始まり、落ち着くまで40秒ほどかかる
   speed: 1.0            # 実時間の何倍で進めるか
   step_s: 0.005         # 物理計算の刻み

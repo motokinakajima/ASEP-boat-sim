@@ -58,7 +58,7 @@ def lines(state, now):
     out.append(f"経過 {span(spent)}   残り " + (f"およそ{span(left)}" if left is not None else "まだ分かりません"))
     out.append("")
     for job in state["jobs"]:
-        doing = "準備中" if job["share"] <= 0 else f"{job['share'] * 100:3.0f}%"
+        doing = "準備中" if job["share"] <= 0 else f"{job['minutes']:.0f}分" if job.get("minutes") is not None else f"{job['share'] * 100:3.0f}%"
         out.append(f"{job['slot'] + 1:3d}  {bar(job['share'])} {pad(doing, 6)}  {job['name']}")
     return out
 

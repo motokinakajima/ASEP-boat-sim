@@ -20,6 +20,7 @@ import progress
 import run_one
 import settings as cfg
 
+USUAL_S = 1300      # a run with run.until_settled usually takes about this long; only used to guess the time left
 MAX_JOBS = 33       # three ROS_DOMAIN_IDs each, and Linux has 101 that are safe to use
 
 
@@ -50,20 +51,25 @@ def jobs_of(plan, out):
             yield name, seed, settings, out / name / f"seed_{seed:04d}"
 
 
-def share_done(settings, out):
-    """How much of a run is over, from the time in the last line that its recorder wrote."""
+def length(settings):
+    run = settings["run"]
+    return run["arm_at_s"] + (min(run["duration_s"], USUAL_S) if run.get("until_settled") else run["duration_s"])
+
+
+def time_done(out):
+    """The time in the last line that the recorder of a run wrote."""
     try:
         with open(out / "boat1.csv", "rb") as file:
             file.seek(max(0, out.joinpath("boat1.csv").stat().st_size - 1000))
             t = float(file.read().decode().splitlines()[-2].split(",")[0])
-        return t / (settings["run"]["arm_at_s"] + settings["run"]["duration_s"])
+        return t
     except (OSError, ValueError, IndexError):
         return 0.0
 
 
 def cost(settings):
     """Seconds that a run takes when the PC keeps up. Only used to guess the time left."""
-    return (settings["run"]["arm_at_s"] + settings["run"]["duration_s"]) / settings["run"]["speed"] + 15
+    return length(settings) / settings["run"]["speed"] + 15
 
 
 def main():
@@ -98,8 +104,11 @@ def main():
 
     def report(finished_all=False):
         with lock:
-            jobs = [{"slot": slot, "name": f"{name} seed {seed}", "share": share_done(settings, folder)}
-                    for slot, (name, seed, settings, folder) in sorted(active.items())]
+            jobs = []
+            for slot, (name, seed, settings, folder) in sorted(active.items()):
+                t = time_done(folder)
+                jobs.append({"slot": slot, "name": f"{name} seed {seed}", "share": min(t / length(settings), 0.97 if settings["run"].get("until_settled") else 1.0),
+                             "minutes": t / 60 if settings["run"].get("until_settled") else None})
             spent = count["cost"] + sum(job["share"] * cost(active[job["slot"]][2]) for job in jobs)
             left_s = (time.time() - begin) * (whole / spent - 1) if spent > 0.02 * whole or spent > 60 else None
             progress.write({"out": str(out), "total": len(every), "done": skipped + count["done"],

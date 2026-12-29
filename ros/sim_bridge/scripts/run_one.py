@@ -19,6 +19,7 @@ import yaml
 
 import motors
 import settings as cfg
+import settled
 
 START_TIMEOUT_S = 90
 LINK_TIMEOUT_S = 60     # from the moment the clock starts until every link has shown that it works
@@ -61,7 +62,8 @@ def check_build():
     """Settings that an old sim_bridge does not know would be ignored without a word, so refuse to start with one."""
     from ament_index_python.packages import get_package_prefix
     package = pathlib.Path(__file__).resolve().parent.parent
-    built = pathlib.Path(get_package_prefix("sim_bridge"), "lib", "sim_bridge", "sim_bridge").stat().st_mtime
+    # A build only touches the programs whose source changed, so the newest one tells when that was.
+    built = max(pathlib.Path(get_package_prefix("sim_bridge"), "lib", "sim_bridge", name).stat().st_mtime for name in ("sim_bridge", "sim_recorder"))
     if any(p.stat().st_mtime > built for p in [*package.glob("src/*.cpp"), *package.glob("include/**/*.hpp")]):
         raise SystemExit("the C++ code is newer than what was built; in the workspace, run:\n"
                          "  colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release && source install/setup.bash")
@@ -160,7 +162,7 @@ def run(settings, out, slot=0, gui=False):
 def attempt(settings, out, slot, gui):
     """slot: which of the parallel runs this is. It decides the ROS_DOMAIN_IDs, the Gazebo partition and its ports,
     so that runs going on at the same time never hear each other."""
-    for old in [p for name in ("ready_*", "timing_*", "links_*", "recording_*", "boat*.csv") for p in out.glob(name)]:
+    for old in [p for name in ("ready_*", "timing_*", "links_*", "recording_*", "stop_at*", "boat*.csv") for p in out.glob(name)]:
         old.unlink()
     (out / "settings.yaml").write_text(yaml.safe_dump(settings, allow_unicode=True, sort_keys=False))
     (out / "world.sdf").write_text(cfg.world(settings))
@@ -206,6 +208,10 @@ def attempt(settings, out, slot, gui):
         starting = False
         wait_for_links(out, boats, settings["run"]["speed"])
 
+        arm, limit = settings["run"]["arm_at_s"], settings["run"]["duration_s"]
+        watch = settled.Watch([out / f"{name}.csv" for name in cfg.BOATS], arm) if settings["run"].get("until_settled") else None
+        end_s, next_look = limit, 0.0       # seconds of autonomy
+
         grown = {name: (0, time.time()) for name in cfg.BOATS}      # size of its recording, and when that last changed
         while any(b.poll() is None for b in boats):     # each launch ends by itself when its recorder is done
             if CANCEL.is_set():
@@ -219,18 +225,25 @@ def attempt(settings, out, slot, gui):
                     grown[name] = (size, time.time())
                 elif time.time() - grown[name][1] > STALL_S:
                     raise BrokenLink(f"{name}: its recording stopped in the middle")
+            if watch and watch.settled_at_s is None and time.time() > next_look:
+                next_look = time.time() + 2.0
+                if watch.look() is not None:        # a little later than now, so that all three recorders end together
+                    end_s = min(limit, max(watch.t) - arm + 15.0 * max(1.0, settings["run"]["speed"]))
+                    (out / "stop_at.tmp").write_text(f"{arm + end_s}\n")
+                    (out / "stop_at.tmp").rename(out / "stop_at")
             time.sleep(0.2)
         wall = time.time() - ready
         dead = [f"{name}: {problem}" for name in cfg.BOATS for problem in motors.dead(out / f"{name}.csv", settings)]
         if dead:
             raise BrokenLink("; ".join(dead))
 
-        simulated = settings["run"]["arm_at_s"] + settings["run"]["duration_s"]
+        simulated = arm + end_s
         lora = settings["lora"]
         expected_hz = (2 + bool(lora["ground_station"])) * (1.0 - lora["loss"]) / lora["period_s"]      # swarm_captain answers every packet
         timing = [json.loads(p.read_text()) for p in sorted(out.glob("timing_*"))]
         slowest, desired = min(t["pwm_hz"] for t in timing), min(t["desired_hz"] for t in timing)
-        return {"startup_s": round(ready - begin, 1), "wall_s": round(wall, 1),
+        ending = {"settled": watch.settled_at_s is not None, "settled_at_s": watch.settled_at_s} if watch else {}
+        return {**ending, "end_s": round(end_s, 1), "startup_s": round(ready - begin, 1), "wall_s": round(wall, 1),
                 "times_real_time": round(simulated / wall, 2),
                 "pwm_hz": round(slowest, 1),      # 50 when nothing was dropped
                 "desired_hz": round(desired, 1),

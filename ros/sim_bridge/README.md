@@ -15,12 +15,13 @@
 | 実機らしい誤差と個体差 | `config/real.yaml`。defaultの上に重ねる |
 | 11/12の自律2回と比べる計画 | `config/plan_november.yaml`。同じ出発点から50本ずつ |
 | センサー、推進器、LoRaをどう真似ているか | `src/sim_bridge.cpp`。上から順に、センサー、モーター、地上局、LoRa |
-| 場の形も変えて試す計画(案) | `config/plan_fields.yaml`。60の場で5本ずつ |
+| 場の形も変えて試す計画 | `config/plan_fields.yaml`。60の場で5本ずつ |
 | 番号から場を作るところ | `scripts/settings.py`の`random_field`。`field: {seed: 番号}`で使う |
 | 船の形と水の抵抗 | `worlds/boat.sdf.in` |
 | 1本だけ回す | `scripts/run_one.py` |
 | たくさん回す | `scripts/run_batch.py`と、計画を書いたファイル(`config/plan_example.yaml`) |
 | 進み具合を見る | `scripts/progress.py` |
+| いつ「群れが落ち着いた」とするか | `scripts/settled.py`。`run: {until_settled: true}`で使う |
 | 結果を表にする | `scripts/summarize.py` |
 | 結果を小さなzipにして渡す | `scripts/pack.py` |
 | 実機の走りがシムのばらつきの中に入るか | `scripts/compare_real.py`。判定のしかたはファイルの先頭にある |
@@ -84,11 +85,11 @@ python3 pack.py ~/asep_sim_results/november_links
 python3 compare_real.py ~/asep_sim_results/november_links.zip --real real_november.csv --out november.png
 ```
 
-場の形も変えて試すときは、次の2行です。長いので、軌跡は2秒おきにして小さくします。
+場の形も変えて試すときは、次の2行です。時間切れはなく、群れが落ち着いたら1本が終わります。長いので、渡す軌跡は5秒おきにして小さくします。
 
 ```sh
 python3 run_batch.py --plan ../config/plan_fields.yaml --out ~/asep_sim_results/fields --jobs 20
-python3 pack.py ~/asep_sim_results/fields 2
+python3 pack.py ~/asep_sim_results/fields 5
 ```
 
 途中で止めたいときは、`run_batch.py`の端末でCtrl-C。同じコマンドをもう一度打つと、終わった分を飛ばして続きから始まります。

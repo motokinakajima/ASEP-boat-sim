@@ -1,9 +1,8 @@
-# 案。本人と相談して決まるまで回さない。
 # いまの手法を、形の違う60の場で5本ずつ試す計画。場も船も出発点も番号から作るので、あとで別の手法もまったく同じ300通りで比べられる。
 # 場の作り方と出発点の範囲はuuv_simと同じ。広さだけ11月の場に合わせて2倍(settings.pyのrandom_field)。
 config: [real.yaml]
 set:
-  run: {duration_s: 600}
+  run: {until_settled: true, duration_s: 7200}  # 群れが落ち着いたら終わる。2時間たっても落ち着かなければ、そこでやめて別に数える
   start: {random_box: [-20, 20, -20, 20]}      # 40 m四方の中から、位置も向きも毎回引き直す
 conditions:                                    # 種は300本とも別。同じ5通りの船ばかりにならないように
   field_01: {seeds: {from: 1, to: 5}, set: {field: {seed: 1}}}
