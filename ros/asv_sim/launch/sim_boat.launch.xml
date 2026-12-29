@@ -1,0 +1,54 @@
+<launch>
+  <!-- One boat. Same nodes as bringup/crew.launch.xml, with sim_bridge in place of mcu_bridge.
+       BOAT_ID and ROS_DOMAIN_ID come from the environment, like on the real boats. -->
+  <arg name="params"/>
+  <arg name="out_dir"/>
+
+  <set_parameter name="use_sim_time" value="true"/>
+
+  <!-- Gazebo <-> ROS -->
+  <node pkg="ros_gz_bridge" exec="parameter_bridge" name="gz_bridge" output="screen"
+        args="/model/boat$(env BOAT_ID)/truth@nav_msgs/msg/Odometry[gz.msgs.Odometry
+              /model/boat$(env BOAT_ID)/joint/port_prop_joint/cmd_thrust@std_msgs/msg/Float64]gz.msgs.Double
+              /model/boat$(env BOAT_ID)/joint/starboard_prop_joint/cmd_thrust@std_msgs/msg/Float64]gz.msgs.Double
+              /lora@sensor_msgs/msg/NavSatFix@gz.msgs.NavSat">
+    <param name="use_sim_time" value="false"/>
+    <remap from="/model/boat$(env BOAT_ID)/truth" to="sim/truth"/>
+    <remap from="/model/boat$(env BOAT_ID)/joint/port_prop_joint/cmd_thrust" to="sim/thrust_port"/>
+    <remap from="/model/boat$(env BOAT_ID)/joint/starboard_prop_joint/cmd_thrust" to="sim/thrust_starboard"/>
+  </node>
+
+  <!-- in place of mcu_bridge -->
+  <node pkg="asv_sim" exec="sim_bridge" name="sim_bridge" output="screen">
+    <param from="$(var params)"/>
+    <param name="my_id" value="$(env BOAT_ID)"/>
+    <param name="use_sim_time" value="false"/>
+  </node>
+
+  <!-- the boat's own nodes, unchanged -->
+  <node pkg="mode_manager" exec="mode_manager" name="mode_manager" output="screen">
+    <param name="my_id" value="$(env BOAT_ID)"/>
+  </node>
+  <node pkg="engineer" exec="engineer" name="engineer" output="screen"/>
+  <include file="$(find-pkg-share navigator)/launch/navigator.launch.xml"/>
+  <node pkg="scalar_source" exec="scalar_source" name="scalar_source" output="screen">
+    <param from="$(find-pkg-share bringup)/config/cites/concord_nh.yaml"/>
+    <param from="$(find-pkg-share bringup)/config/boat.yaml"/>
+    <param from="$(var params)"/>
+  </node>
+  <node pkg="lookout" exec="lookout" name="lookout" output="screen">
+    <param from="$(find-pkg-share bringup)/config/cites/concord_nh.yaml"/>
+  </node>
+  <node pkg="helmsman" exec="helmsman" name="helmsman" output="screen"/>
+  <node pkg="swarm_captain" exec="swarm_captain" name="swarm_captain" output="screen">
+    <param from="$(find-pkg-share bringup)/config/boat.yaml"/>
+    <param from="$(var params)"/>
+  </node>
+
+  <node pkg="asv_sim" exec="sim_recorder" name="sim_recorder" output="screen" on_exit="shutdown">
+    <param from="$(var params)"/>
+    <param name="my_id" value="$(env BOAT_ID)"/>
+    <param name="out_dir" value="$(var out_dir)"/>
+    <param name="use_sim_time" value="false"/>
+  </node>
+</launch>

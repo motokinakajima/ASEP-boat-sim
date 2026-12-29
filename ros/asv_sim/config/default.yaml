@@ -1,0 +1,76 @@
+# シミュの設定は全部ここ。1本ごとに変えたい値だけを、別のファイルか --set で上書きする。
+#   [実測] 11/12のログ   [STEP] 船のCAD   [論文] SJAの論文   [コード] 元のリポジトリの値   [仮] まだ根拠がない値
+
+run:
+  seed: 1               # 乱数の種。同じ値なら誤差の出方が同じ
+  duration_s: 300       # 自律に切り替えてからの秒数(シミュの中の時間)
+  arm_at_s: 60          # 自律に切り替える時刻。EKFの位置は0から始まり、落ち着くまで40秒ほどかかる
+  speed: 1.0            # 実時間の何倍で進めるか
+  step_s: 0.005         # 物理計算の刻み
+  truth_hz: 50          # Gazeboが船の本当の位置を出す頻度。船の中の時計もこの刻みで進む
+  record_hz: 10
+
+start:                  # 東[m]、北[m]、向き[度、東が0で反時計回り]
+  boat1: [12.9, -3.9, 0]      # [実測] 11/12の2回目の自律区間の始まり。向きはログにないので仮
+  boat2: [-19.3, 23.5, 0]
+  boat3: [-3.6, 6.1, 0]
+
+field:
+  site: concord_nh      # bringup/config/cites/ の場をそのまま使う
+  scale: 1.0            # 場と隊形をまるごと縮める倍率。1.0で池、0.5で半分の広さ
+  measured_at: estimate # estimate: 実機と同じく、推定した自分の位置で場を読む
+                        # truth: 本当の位置で読む。本物のセンサーと同じ条件になる
+  probe_period_s: 0.0333 # truthのときに読む間隔。実機の温度プローブは5.0
+
+swarm:                  # [コード] bringup/config/boat.yaml と同じ値
+  k_avoidance: 0.3
+  avoidance_radius: 12.0
+  k_cohesion: 1.0
+  cohesion_max: 0.3
+  cohesion_saturation_distance: 20.0
+  k_descent: 0.15
+
+boat:
+  mass: 9.07            # [論文] 約20ポンド
+  hull_length: 0.66     # [STEP] 掃除口の蓋まで入れた長さ
+  hull_radius: 0.05715  # [STEP] 4インチPVC管、外径114.3 mmの半分
+  hull_spacing: 0.557   # [STEP] 左右の胴の中心の間隔
+  prop_spacing: 0.722   # [STEP] 左右の推進器の間隔。胴より外側に付いている
+  prop_back: 0.106      # [STEP] 船の中心から推進器までの後ろ向きの距離
+  prop_down: 0.083      # [STEP] 胴の中心から推進器までの下向きの距離
+  ixx: 0.60             # [計算] 横揺れの慣性。部品表の重さをSTEPの位置に置いて足したもの
+  iyy: 0.38             # [計算] 縦揺れの慣性
+  izz: 0.79             # [計算] 旋回の慣性
+  drag_x: 5.0           # [仮] 前後の抵抗 = drag_x*v + drag_xx*v^2
+  drag_xx: 15.0         # [仮]
+  drag_y: 20.0          # [仮] 横の抵抗
+  drag_yy: 80.0         # [仮]
+  drag_r: 0.5           # [仮] 旋回の抵抗 = drag_r*w + drag_rr*w^2
+  drag_rr: 1.0          # [仮]
+
+thruster:
+  max_n: 19.6           # [コード] engineerが仮定している最大推力(1基)。メーカーの値は33 N
+  deadband: 0.0         # この割合より小さい指令では回らない
+  port_gain:      {boat1: 1.0, boat2: 1.0, boat3: 1.0}   # 左右差。0.9で1割弱い
+  starboard_gain: {boat1: 1.0, boat2: 1.0, boat3: 1.0}
+
+current: [0.0, 0.0]     # 水の流れ[m/s]、東向きと北向き
+
+imu:
+  yaw_white_deg: 0.0
+  yaw_bias_deg: {boat1: 0.0, boat2: 0.0, boat3: 0.0}     # 磁気センサーの狂い
+  gyro_white_radps: 0.0
+
+gps:
+  white_m: 0.0          # 1回ごとにばらつく誤差。EKFがならす
+  vel_white_mps: 0.0
+  hdop: 1.0
+  drift_tau_s: 60.0     # ゆっくり漂う誤差が入れ替わる時間
+  own_drift_m: 0.0      # 船ごとに別々に漂う大きさ
+  common_drift_m: 0.0   # 3隻が一緒に漂う大きさ。相対位置には効かない
+
+lora:
+  period_s: 0.1         # [コード] 4つのIDが25 msずつ使って1周
+  delay_s: 0.0
+  loss: 0.0             # [実測] 11/12のログでは相手1隻あたり毎秒8.1回。10回送っているなら0.19
+  ground_station: true  # 地上局の電波でも表が送り直される(ファームウェアの動き)
