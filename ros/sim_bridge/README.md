@@ -15,6 +15,8 @@
 | 実機らしい誤差と個体差 | `config/real.yaml`。defaultの上に重ねる |
 | 11/12の自律2回と比べる計画 | `config/plan_november.yaml`。同じ出発点から50本ずつ |
 | センサー、推進器、LoRaをどう真似ているか | `src/sim_bridge.cpp`。上から順に、センサー、モーター、地上局、LoRa |
+| 場の形も変えて試す計画(案) | `config/plan_fields.yaml`。60の場で5本ずつ |
+| 番号から場を作るところ | `scripts/settings.py`の`random_field`。`field: {seed: 番号}`で使う |
 | 船の形と水の抵抗 | `worlds/boat.sdf.in` |
 | 1本だけ回す | `scripts/run_one.py` |
 | たくさん回す | `scripts/run_batch.py`と、計画を書いたファイル(`config/plan_example.yaml`) |
@@ -80,6 +82,13 @@ ros2 run sim_bridge progress.py
 python3 run_batch.py --plan ../config/plan_november.yaml --out ~/asep_sim_results/november_links --jobs 20
 python3 pack.py ~/asep_sim_results/november_links
 python3 compare_real.py ~/asep_sim_results/november_links.zip --real real_november.csv --out november.png
+```
+
+場の形も変えて試すときは、次の2行です。長いので、軌跡は2秒おきにして小さくします。
+
+```sh
+python3 run_batch.py --plan ../config/plan_fields.yaml --out ~/asep_sim_results/fields --jobs 20
+python3 pack.py ~/asep_sim_results/fields 2
 ```
 
 途中で止めたいときは、`run_batch.py`の端末でCtrl-C。同じコマンドをもう一度打つと、終わった分を飛ばして続きから始まります。

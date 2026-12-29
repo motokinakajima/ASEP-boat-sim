@@ -20,6 +20,7 @@ start:                  # 東[m]、北[m]、向き[度、東が0で反時計回�
 
 field:
   site: concord_nh      # bringup/config/cites/ の場をそのまま使う
+  seed: null            # 数を書くと、場の形だけをその番号のものに替える。山と谷が20個で、作り方はuuv_simのField、広さは11月の場と同じ
   scale: 1.0            # 場と隊形をまるごと縮める倍率。1.0で池、0.5で半分の広さ
   measured_at: estimate # estimate: 実機と同じく、推定した自分の位置で場を読む
                         # truth: 本当の位置で読む。本物のセンサーと同じ条件になる

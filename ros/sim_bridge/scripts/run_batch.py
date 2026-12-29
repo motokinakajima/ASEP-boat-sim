@@ -43,7 +43,7 @@ def seeds_of(plan):
 def jobs_of(plan, out):
     for name, condition in plan["conditions"].items():
         condition = condition or {}
-        for seed in seeds_of(plan):
+        for seed in seeds_of(condition if "seeds" in condition else plan):
             settings = cfg.load(plan.get("config", []) + condition.get("config", []))
             for change in (plan.get("set") or {}, condition.get("set") or {}, {"run": {"seed": seed}}):
                 settings = cfg.merge(settings, change)

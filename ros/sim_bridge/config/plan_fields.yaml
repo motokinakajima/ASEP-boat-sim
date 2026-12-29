@@ -1,0 +1,68 @@
+# 案。本人と相談して決まるまで回さない。
+# いまの手法を、形の違う60の場で5本ずつ試す計画。場も船も出発点も番号から作るので、あとで別の手法もまったく同じ300通りで比べられる。
+# 場の作り方と出発点の範囲はuuv_simと同じ。広さだけ11月の場に合わせて2倍(settings.pyのrandom_field)。
+config: [real.yaml]
+set:
+  run: {duration_s: 600}
+  start: {random_box: [-20, 20, -20, 20]}      # 40 m四方の中から、位置も向きも毎回引き直す
+conditions:                                    # 種は300本とも別。同じ5通りの船ばかりにならないように
+  field_01: {seeds: {from: 1, to: 5}, set: {field: {seed: 1}}}
+  field_02: {seeds: {from: 6, to: 10}, set: {field: {seed: 2}}}
+  field_03: {seeds: {from: 11, to: 15}, set: {field: {seed: 3}}}
+  field_04: {seeds: {from: 16, to: 20}, set: {field: {seed: 4}}}
+  field_05: {seeds: {from: 21, to: 25}, set: {field: {seed: 5}}}
+  field_06: {seeds: {from: 26, to: 30}, set: {field: {seed: 6}}}
+  field_07: {seeds: {from: 31, to: 35}, set: {field: {seed: 7}}}
+  field_08: {seeds: {from: 36, to: 40}, set: {field: {seed: 8}}}
+  field_09: {seeds: {from: 41, to: 45}, set: {field: {seed: 9}}}
+  field_10: {seeds: {from: 46, to: 50}, set: {field: {seed: 10}}}
+  field_11: {seeds: {from: 51, to: 55}, set: {field: {seed: 11}}}
+  field_12: {seeds: {from: 56, to: 60}, set: {field: {seed: 12}}}
+  field_13: {seeds: {from: 61, to: 65}, set: {field: {seed: 13}}}
+  field_14: {seeds: {from: 66, to: 70}, set: {field: {seed: 14}}}
+  field_15: {seeds: {from: 71, to: 75}, set: {field: {seed: 15}}}
+  field_16: {seeds: {from: 76, to: 80}, set: {field: {seed: 16}}}
+  field_17: {seeds: {from: 81, to: 85}, set: {field: {seed: 17}}}
+  field_18: {seeds: {from: 86, to: 90}, set: {field: {seed: 18}}}
+  field_19: {seeds: {from: 91, to: 95}, set: {field: {seed: 19}}}
+  field_20: {seeds: {from: 96, to: 100}, set: {field: {seed: 20}}}
+  field_21: {seeds: {from: 101, to: 105}, set: {field: {seed: 21}}}
+  field_22: {seeds: {from: 106, to: 110}, set: {field: {seed: 22}}}
+  field_23: {seeds: {from: 111, to: 115}, set: {field: {seed: 23}}}
+  field_24: {seeds: {from: 116, to: 120}, set: {field: {seed: 24}}}
+  field_25: {seeds: {from: 121, to: 125}, set: {field: {seed: 25}}}
+  field_26: {seeds: {from: 126, to: 130}, set: {field: {seed: 26}}}
+  field_27: {seeds: {from: 131, to: 135}, set: {field: {seed: 27}}}
+  field_28: {seeds: {from: 136, to: 140}, set: {field: {seed: 28}}}
+  field_29: {seeds: {from: 141, to: 145}, set: {field: {seed: 29}}}
+  field_30: {seeds: {from: 146, to: 150}, set: {field: {seed: 30}}}
+  field_31: {seeds: {from: 151, to: 155}, set: {field: {seed: 31}}}
+  field_32: {seeds: {from: 156, to: 160}, set: {field: {seed: 32}}}
+  field_33: {seeds: {from: 161, to: 165}, set: {field: {seed: 33}}}
+  field_34: {seeds: {from: 166, to: 170}, set: {field: {seed: 34}}}
+  field_35: {seeds: {from: 171, to: 175}, set: {field: {seed: 35}}}
+  field_36: {seeds: {from: 176, to: 180}, set: {field: {seed: 36}}}
+  field_37: {seeds: {from: 181, to: 185}, set: {field: {seed: 37}}}
+  field_38: {seeds: {from: 186, to: 190}, set: {field: {seed: 38}}}
+  field_39: {seeds: {from: 191, to: 195}, set: {field: {seed: 39}}}
+  field_40: {seeds: {from: 196, to: 200}, set: {field: {seed: 40}}}
+  field_41: {seeds: {from: 201, to: 205}, set: {field: {seed: 41}}}
+  field_42: {seeds: {from: 206, to: 210}, set: {field: {seed: 42}}}
+  field_43: {seeds: {from: 211, to: 215}, set: {field: {seed: 43}}}
+  field_44: {seeds: {from: 216, to: 220}, set: {field: {seed: 44}}}
+  field_45: {seeds: {from: 221, to: 225}, set: {field: {seed: 45}}}
+  field_46: {seeds: {from: 226, to: 230}, set: {field: {seed: 46}}}
+  field_47: {seeds: {from: 231, to: 235}, set: {field: {seed: 47}}}
+  field_48: {seeds: {from: 236, to: 240}, set: {field: {seed: 48}}}
+  field_49: {seeds: {from: 241, to: 245}, set: {field: {seed: 49}}}
+  field_50: {seeds: {from: 246, to: 250}, set: {field: {seed: 50}}}
+  field_51: {seeds: {from: 251, to: 255}, set: {field: {seed: 51}}}
+  field_52: {seeds: {from: 256, to: 260}, set: {field: {seed: 52}}}
+  field_53: {seeds: {from: 261, to: 265}, set: {field: {seed: 53}}}
+  field_54: {seeds: {from: 266, to: 270}, set: {field: {seed: 54}}}
+  field_55: {seeds: {from: 271, to: 275}, set: {field: {seed: 55}}}
+  field_56: {seeds: {from: 276, to: 280}, set: {field: {seed: 56}}}
+  field_57: {seeds: {from: 281, to: 285}, set: {field: {seed: 57}}}
+  field_58: {seeds: {from: 286, to: 290}, set: {field: {seed: 58}}}
+  field_59: {seeds: {from: 291, to: 295}, set: {field: {seed: 59}}}
+  field_60: {seeds: {from: 296, to: 300}, set: {field: {seed: 60}}}

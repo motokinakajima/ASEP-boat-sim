@@ -2,6 +2,7 @@
 """Puts what matters of one batch into a single small zip, to hand to someone or to compare_real.py.
 
   python3 pack.py ~/asep_sim_results/november        writes ~/asep_sim_results/november.zip
+  python3 pack.py ~/asep_sim_results/fields 2        only every other second, for long runs
 
 Inside: tracks.csv (every boat once a second, t = 0 when the autonomy starts), runs.csv (one line per run),
 plan.yaml, all the settings of the first run of every condition, and the end of the log of every run that failed."""
@@ -29,6 +30,7 @@ def table(rows):
 
 def main():
     top = pathlib.Path(sys.argv[1]).expanduser().resolve()
+    every = int(sys.argv[2]) if len(sys.argv) > 2 else 1
     tracks, runs, logs, settings = [], [], {}, {}
     for path in sorted(top.glob("*/seed_*/run.json")):
         folder, result = path.parent, json.loads(path.read_text())
@@ -47,7 +49,7 @@ def main():
                 for row in csv.DictReader(file):
                     if float(row["t"]) >= arm + second:
                         tracks.append({**name, "boat": boat, "t": second, **{k: f"{float(row[k]):.2f}" for k in KEEP}})
-                        second += 1
+                        second += every
     if not tracks:
         sys.exit("no finished runs here")
 

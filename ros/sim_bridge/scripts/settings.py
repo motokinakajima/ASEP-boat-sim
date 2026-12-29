@@ -65,9 +65,17 @@ def site(settings):
     return yaml.safe_load(path.read_text())
 
 
+def random_field(seed):
+    """Twenty hills and valleys, made like Field in uuv_sim but twice as wide, which gives the ranges of the November field."""
+    rng = random.Random(f"field {seed}")
+    peaks = [(rng.uniform(-100, 100), rng.uniform(-100, 100), rng.uniform(-100, 100), rng.uniform(10, 50)) for _ in range(20)]
+    return dict(zip(("field_x", "field_y", "field_amp", "field_sigma"), map(list, zip(*peaks))))
+
+
 def field(settings):
-    """The site's field, shrunk by field.scale. The depths stay the same, so slopes get steeper."""
-    raw = site(settings)["scalar_source"]["ros__parameters"]
+    """The site's field or a random one, shrunk by field.scale. The depths stay the same, so slopes get steeper."""
+    number = settings["field"].get("seed")      # results from before 12/29 19:00 do not have it
+    raw = site(settings)["scalar_source"]["ros__parameters"] if number is None else random_field(number)
     s = float(settings["field"]["scale"])
     return {
         "field_x": [v * s for v in raw["field_x"]],
