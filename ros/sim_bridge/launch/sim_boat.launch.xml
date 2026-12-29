@@ -19,7 +19,7 @@
   </node>
 
   <!-- in place of mcu_bridge -->
-  <node pkg="asv_sim" exec="sim_bridge" name="sim_bridge" output="screen">
+  <node pkg="sim_bridge" exec="sim_bridge" name="sim_bridge" output="screen">
     <param from="$(var params)"/>
     <param name="my_id" value="$(env BOAT_ID)"/>
     <param name="use_sim_time" value="false"/>
@@ -45,7 +45,7 @@
     <param from="$(var params)"/>
   </node>
 
-  <node pkg="asv_sim" exec="sim_recorder" name="sim_recorder" output="screen" on_exit="shutdown">
+  <node pkg="sim_bridge" exec="sim_recorder" name="sim_recorder" output="screen" on_exit="shutdown">
     <param from="$(var params)"/>
     <param name="my_id" value="$(env BOAT_ID)"/>
     <param name="out_dir" value="$(var out_dir)"/>

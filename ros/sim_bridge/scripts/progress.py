@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Shows how far run_batch.py is. Open any terminal and type
 
-  ros2 run asv_sim progress.py          Ctrl-C closes this view; the runs go on
+  ros2 run sim_bridge progress.py          Ctrl-C closes this view; the runs go on
 
 run_batch.py writes its state to one file every second, and this only reads that file."""
 import argparse
@@ -10,7 +10,7 @@ import pathlib
 import time
 import unicodedata
 
-STATE = pathlib.Path.home() / ".asv_sim" / "progress.json"
+STATE = pathlib.Path.home() / ".sim_bridge" / "progress.json"
 SILENT_AFTER_S = 15     # run_batch.py writes every second
 
 

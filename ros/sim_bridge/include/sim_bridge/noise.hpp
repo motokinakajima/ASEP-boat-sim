@@ -3,7 +3,7 @@
 #include <cmath>
 #include <random>
 
-namespace asv_sim {
+namespace sim_bridge {
 
     // An error that wanders slowly around zero.
     // sigma: how large it typically is, tau: how many seconds it takes to forget its old value.

@@ -85,6 +85,9 @@ def starts(settings):
             points = [chosen[b][:2] for b in BOATS]
             if min(math.dist(p, q) for i, p in enumerate(points) for q in points[:i]) >= start["random_gap_m"]:
                 break
+    elif start["random_yaw"]:
+        rng = random.Random(f"yaw {settings['run']['seed']}")
+        chosen = {b: (x, y, rng.uniform(-180, 180)) for b, (x, y, _) in chosen.items()}
     return {b: (x * s, y * s, yaw) for b, (x, y, yaw) in chosen.items()}
 
 

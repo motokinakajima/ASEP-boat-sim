@@ -1,4 +1,0 @@
-# 11月のBNO055の再現。向きがほぼでたらめになる。11/12の記録と比べるときだけ、real.yamlの後ろに足す。
-imu:
-  yaw_drift_deg: 100.0
-  yaw_drift_tau_s: 600.0

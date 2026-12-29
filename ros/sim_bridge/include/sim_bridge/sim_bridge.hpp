@@ -5,8 +5,8 @@
 #include <boat_defs/boat_defs.h>
 #include <wirelink/wirelink.h>
 
-#include "asv_sim/gaussian_field.hpp"
-#include "asv_sim/noise.hpp"
+#include "sim_bridge/gaussian_field.hpp"
+#include "sim_bridge/noise.hpp"
 
 #include "geometry_msgs/msg/twist_with_covariance_stamped.hpp"
 #include "msgs/msg/command_frame.hpp"
@@ -54,6 +54,7 @@ private:
 
     const double yaw_white_rad_ = this->declare_parameter("imu.yaw_white_deg", 0.0) * M_PI / 180.0;
     const double yaw_offset_rad_ = this->declare_parameter("imu.yaw_offset_deg", 0.0) * M_PI / 180.0;
+    const double yaw_walk_rad_ = this->declare_parameter("imu.yaw_walk_deg", 0.0) * M_PI / 180.0;
     const double yaw_drift_rad_ = this->declare_parameter("imu.yaw_drift_deg", 0.0) * M_PI / 180.0;
     const double yaw_drift_tau_s_ = this->declare_parameter("imu.yaw_drift_tau_s", 600.0);
     const double gyro_white_ = this->declare_parameter("imu.gyro_white_radps", 0.0);
@@ -72,7 +73,7 @@ private:
     const bool lora_ground_station_ = this->declare_parameter("lora.ground_station", true);
 
     const double probe_period_s_ = this->declare_parameter("probe.period_s", 0.0);
-    asv_sim::GaussianField field_;
+    sim_bridge::GaussianField field_;
 
     // A recorded manual drive, played back through mode_manager instead of starting the autonomy.
     const std::vector<double> replay_t_ = this->declare_parameter("replay.t", std::vector<double>{});
@@ -83,6 +84,7 @@ private:
     struct Truth { double t = 0.0, x = 0.0, y = 0.0, yaw = 0.0, v_east = 0.0, v_north = 0.0, w = 0.0; };
     Truth truth_;
     double measured_yaw_ = 0.0;
+    double yaw_walk_ = 0.0;
     int truth_count_ = 0;
     bool armed_sent_ = false;
     size_t replay_next_ = 0;
@@ -91,17 +93,17 @@ private:
 
     std::mt19937 own_rng_;      // different on every boat
     std::mt19937 common_rng_;   // the same on every boat: the part of the GPS error they share
-    asv_sim::Drift own_drift_x_, own_drift_y_, common_drift_x_, common_drift_y_, yaw_drift_;
+    sim_bridge::Drift own_drift_x_, own_drift_y_, common_drift_x_, common_drift_y_, yaw_drift_;
     std::deque<Truth> gps_past_;    // the GPS answers a little late, so remember where the boat was
 
     boat::mode::GateState gate_state_ = boat::mode::GateState::TRIPPED;
     boat::mode::GateState last_gate_enable_ = boat::mode::GateState::ENABLED;
 
-    asv_sim::Schedule imu_schedule_{0.02};      // 50 Hz, imu_every in the firmware
-    asv_sim::Schedule gps_schedule_{0.2};       // 5 Hz, gps_every in the firmware
-    asv_sim::Schedule probe_schedule_;
-    asv_sim::Schedule lora_tx_schedule_;
-    asv_sim::Schedule ground_station_schedule_;
+    sim_bridge::Schedule imu_schedule_{0.02};      // 50 Hz, imu_every in the firmware
+    sim_bridge::Schedule gps_schedule_{0.2};       // 5 Hz, gps_every in the firmware
+    sim_bridge::Schedule probe_schedule_;
+    sim_bridge::Schedule lora_tx_schedule_;
+    sim_bridge::Schedule ground_station_schedule_;
 
     std::optional<sensor_msgs::msg::NavSatFix> self_entry_;
     struct InFlight { double arrives_at; uint8_t from; std::optional<msgs::msg::Peer> peer; };   // no peer: the ground station

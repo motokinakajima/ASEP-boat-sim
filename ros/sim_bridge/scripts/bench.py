@@ -17,24 +17,23 @@ parser.add_argument("--jobs", type=int, nargs="+", default=[1, 2, 4])
 parser.add_argument("--speed", type=float, nargs="+", default=[1.0])
 parser.add_argument("--wall-s", type=float, default=20.0, help="how long each measurement lasts")
 args = parser.parse_args()
+run_one.check_build()
 
-print("jobs  speed  total(x real time)  slowest pwm_hz  kept up")
+print("Every line below takes about a minute. A run is one Gazebo and three boats of 12 programs each.")
+print("jobs  speed  total(x real time)  slowest pwm_hz  kept up", flush=True)
 for speed in args.speed:
     for jobs in args.jobs:
-        settings = cfg.load(["real.yaml"], [f"run.speed={speed}", "run.arm_at_s=5",
-                                                    f"run.duration_s={args.wall_s * speed}"])
+        print(f"{jobs:4d}  {speed:5.1f}  running ...", end="\r", flush=True)
+        settings = cfg.load(["real.yaml"], [f"run.speed={speed}", "run.arm_at_s=5", f"run.duration_s={args.wall_s * speed}"])
         results = [None] * jobs
         with tempfile.TemporaryDirectory() as folder:
             def one(slot):
                 results[slot] = run_one.run(settings, f"{folder}/{slot}", slot)
-            threads = [threading.Thread(target=one, args=(slot,)) for slot in range(jobs)]
-            for t in threads:
-                t.start()
-            for t in threads:
-                t.join()
+            run_one.run_threads([threading.Thread(target=one, args=(slot,)) for slot in range(jobs)])
+        if run_one.CANCEL.is_set():
+            raise SystemExit("stopped")
         good = [r for r in results if r["ok"]]
         if len(good) < jobs:
-            print(f"{jobs:4d}  {speed:5.1f}  {jobs - len(good)} did not run: {next(r['error'] for r in results if not r['ok'])}")
-            continue
+            raise SystemExit(f"{jobs:4d}  {speed:5.1f}  {jobs - len(good)} of {jobs} did not run\n{next(r['error'] for r in results if not r['ok'])}")
         total, pwm = sum(r["times_real_time"] for r in good), min(r["pwm_hz"] for r in good)
         print(f"{jobs:4d}  {speed:5.1f}  {total:18.1f}  {pwm:14.1f}  {'yes' if all(r['kept_up'] for r in good) else 'NO'}", flush=True)

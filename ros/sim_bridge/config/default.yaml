@@ -14,6 +14,7 @@ start:                  # 東[m]、北[m]、向き[度、東が0で反時計回�
   boat1: [12.9, -3.9, 0]      # [実測] 11/12の2回目の自律区間の始まり。向きはログにないので仮
   boat2: [-19.3, 23.5, 0]
   boat3: [-3.6, 6.1, 0]
+  random_yaw: false           # trueにすると、位置はこのまま、向きだけ種ごとに選び直す
   random_box: null            # [西端, 東端, 南端, 北端] を書くと、その中から種ごとに選び直す
   random_gap_m: 3.0           # 選び直すときの、船どうしの最低の間隔
 
@@ -69,7 +70,8 @@ spread:                 # 船ごとの個体差の幅。0なら3隻とも設計�
 imu:
   yaw_white_deg: 0.0
   gyro_white_radps: 0.0
-  yaw_drift_deg: 0.0    # 向きがゆっくり狂っていく大きさ。11月のBNOの再現用(config/bno_broken.yaml)
+  yaw_walk_deg: 0.0     # 自律に切り替えてから育つずれ。1分後の標準偏差で、時間の平方根で大きくなる(config/bno_broken.yaml)
+  yaw_drift_deg: 0.0    # 最初からでたらめな向きにしたいとき。100くらいにすると、ほぼどの向きにもなる
   yaw_drift_tau_s: 600.0
 
 gps:

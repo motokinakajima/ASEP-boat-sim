@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>asv_sim</name>
+  <name>sim_bridge</name>
   <version>0.1.0</version>
   <description>Runs the unmodified boat nodes against Gazebo. sim_bridge takes the place of mcu_bridge.</description>
   <maintainer email="motokinakajima0912@gmail.com">root</maintainer>
@@ -19,11 +19,16 @@
   <depend>boat_defs</depend>
   <depend>wirelink</depend>
   <depend>msgs</depend>
+  <depend>geographiclib</depend>
 
   <!-- Needed only when a simulation is started. -->
   <exec_depend>bringup</exec_depend>
   <exec_depend>ros_gz_bridge</exec_depend>
   <exec_depend>ros_gz_sim</exec_depend>
+  <exec_depend>robot_localization</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-matplotlib</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

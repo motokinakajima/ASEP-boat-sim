@@ -24,6 +24,39 @@ KEPT_UP_HZ = 48.0       # engineer answers every IMU message, 50 a second. Fewer
 CANCEL = threading.Event()      # set when the person presses Ctrl-C: every run ends and cleans up after itself
 
 
+def ask_to_stop(*_):
+    raise KeyboardInterrupt
+
+
+def run_threads(workers, meanwhile=lambda: None):
+    """Waits for the workers. Ctrl-C and `kill` both end every run cleanly, also when started in the background."""
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, ask_to_stop)
+    for w in workers:
+        w.start()
+    try:
+        while any(w.is_alive() for w in workers):
+            meanwhile()
+            time.sleep(1.0)
+    except KeyboardInterrupt:
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, signal.SIG_IGN)
+        print("stopping Gazebo and the nodes, about 10 s")
+        CANCEL.set()
+        for w in workers:
+            w.join()
+
+
+def check_build():
+    """Settings that an old sim_bridge does not know would be ignored without a word, so refuse to start with one."""
+    from ament_index_python.packages import get_package_prefix
+    package = pathlib.Path(__file__).resolve().parent.parent
+    built = pathlib.Path(get_package_prefix("sim_bridge"), "lib", "sim_bridge", "sim_bridge").stat().st_mtime
+    if any(p.stat().st_mtime > built for p in [*package.glob("src/*.cpp"), *package.glob("include/**/*.hpp")]):
+        raise SystemExit("the C++ code is newer than what was built; in the workspace, run:\n"
+                         "  colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release && source install/setup.bash")
+
+
 def stop(process, first=signal.SIGINT, patience_s=10):
     """Asks the whole process group to end, then insists."""
     if process is None:
@@ -44,6 +77,22 @@ def stop(process, first=signal.SIGINT, patience_s=10):
         pass
 
 
+def unpause(env):
+    """`gz service` ends with success even when nobody answered, so read what it printed."""
+    for _ in range(5):
+        answer = subprocess.run(["gz", "service", "-s", "/world/pond/control", "--reqtype", "gz.msgs.WorldControl",
+                                 "--reptype", "gz.msgs.Boolean", "--timeout", "2000", "--req", "pause: false"],
+                                env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+        if "data: true" in answer:
+            return
+    raise RuntimeError(f"Gazebo did not start its clock when asked: {answer.strip()}")
+
+
+def last_error(out):
+    lines = [line.strip() for line in (out / "log.txt").read_text(errors="replace").splitlines() if "error" in line.lower()]
+    return lines[-1].split(", searching: [")[0] if lines else "nothing in the log says why"      # ROS adds a very long list
+
+
 def run(settings, out, slot=0, gui=False):
     """slot: which of the parallel runs this is. It decides the ROS_DOMAIN_IDs and the Gazebo partition,
     so that runs going on at the same time never hear each other."""
@@ -54,7 +103,7 @@ def run(settings, out, slot=0, gui=False):
     (out / "settings.yaml").write_text(yaml.safe_dump(settings, allow_unicode=True, sort_keys=False))
     (out / "world.sdf").write_text(cfg.world(settings))
 
-    env = dict(os.environ, GZ_PARTITION=f"asv_{os.getpid()}_{slot}", GZ_IP="127.0.0.1",
+    env = dict(os.environ, GZ_PARTITION=f"sim_bridge_{os.getpid()}_{slot}", GZ_IP="127.0.0.1",
                ROS_AUTOMATIC_DISCOVERY_RANGE="LOCALHOST", ROS_LOG_DIR=str(out / "ros_log"))
     log = open(out / "log.txt", "w")
     gazebo, boats = None, []
@@ -67,21 +116,21 @@ def run(settings, out, slot=0, gui=False):
             params.write_text(yaml.safe_dump(cfg.ros_params(settings, name)))
             boat_env = dict(env, BOAT_ID=str(i + 1), ROS_DOMAIN_ID=str(1 + slot * 3 + i))
             boats.append(subprocess.Popen(
-                ["ros2", "launch", "asv_sim", "sim_boat.launch.xml", f"params:={params}", f"out_dir:={out}"],
+                ["ros2", "launch", "sim_bridge", "sim_boat.launch.xml", f"params:={params}", f"out_dir:={out}"],
                 env=boat_env, stdout=log, stderr=log, start_new_session=True))
 
         # Gazebo starts paused. Time begins only when every node of every boat is up.
         while len(list(out.glob("ready_*"))) < len(boats):
             if CANCEL.is_set():
                 raise RuntimeError("cancelled")
-            if time.time() - begin > START_TIMEOUT_S or gazebo.poll() is not None:
-                raise RuntimeError("the nodes did not all start; see log.txt")
+            if gazebo.poll() is not None or any(b.poll() is not None for b in boats):
+                raise RuntimeError(f"{'Gazebo' if gazebo.poll() is not None else 'a boat'} ended before it was ready: {last_error(out)}")
+            if time.time() - begin > START_TIMEOUT_S:
+                raise RuntimeError(f"not every node started within {START_TIMEOUT_S} s: {last_error(out)}")
             time.sleep(0.2)
         time.sleep(1.0)
         ready = time.time()
-        subprocess.run(["gz", "service", "-s", "/world/pond/control", "--reqtype", "gz.msgs.WorldControl",
-                        "--reptype", "gz.msgs.Boolean", "--timeout", "5000", "--req", "pause: false"],
-                       env=env, check=True, stdout=log, stderr=log)
+        unpause(env)
 
         simulated = settings["run"]["arm_at_s"] + settings["run"]["duration_s"]
         limit = ready + 60 + 20 * simulated / settings["run"]["speed"]
@@ -89,7 +138,7 @@ def run(settings, out, slot=0, gui=False):
             if CANCEL.is_set():
                 raise RuntimeError("cancelled")
             if time.time() > limit or gazebo.poll() is not None:
-                raise RuntimeError("the simulation stopped or was far too slow; see log.txt")
+                raise RuntimeError(f"the simulation stopped or was far too slow: {last_error(out)}")
             time.sleep(0.2)
         wall = time.time() - ready
         timing = [json.loads(p.read_text()) for p in sorted(out.glob("timing_*"))]
@@ -120,4 +169,5 @@ if __name__ == "__main__":
     parser.add_argument("--slot", type=int, default=0)
     parser.add_argument("--gui", action="store_true", help="show the Gazebo window")
     args = parser.parse_args()
+    check_build()
     print(json.dumps(run(cfg.load(args.config, args.sets), args.out, args.slot, args.gui)))

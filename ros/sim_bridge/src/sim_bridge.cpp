@@ -1,4 +1,4 @@
-#include "asv_sim/sim_bridge.hpp"
+#include "sim_bridge/sim_bridge.hpp"
 
 using std::placeholders::_1;
 
@@ -77,14 +77,16 @@ void SimBridge::truth_callback(const nav_msgs::msg::Odometry::SharedPtr msg) {
 // ---- sensors ----------------------------------------------------------------
 
 void SimBridge::publish_imu() {
-    measured_yaw_ = truth_.yaw + yaw_offset_rad_ + yaw_drift_.step(0.02, own_rng_) + asv_sim::white(yaw_white_rad_, own_rng_);
+    // The calibration goes bad only while the boat is steering itself and turning a lot.
+    if (armed_sent_) yaw_walk_ += sim_bridge::white(yaw_walk_rad_ * std::sqrt(0.02 / 60.0), own_rng_);
+    measured_yaw_ = truth_.yaw + yaw_offset_rad_ + yaw_walk_ + yaw_drift_.step(0.02, own_rng_) + sim_bridge::white(yaw_white_rad_, own_rng_);
 
     sensor_msgs::msg::Imu msg;
     msg.header.stamp = stamp();
     msg.header.frame_id = "base_link";
     msg.orientation.w = std::cos(measured_yaw_ / 2.0);
     msg.orientation.z = std::sin(measured_yaw_ / 2.0);
-    msg.angular_velocity.z = truth_.w + asv_sim::white(gyro_white_, own_rng_);
+    msg.angular_velocity.z = truth_.w + sim_bridge::white(gyro_white_, own_rng_);
 
     // same covariances as mcu_bridge
     msg.orientation_covariance[0] = msg.orientation_covariance[4] = msg.orientation_covariance[8] = 0.0076;
@@ -96,8 +98,8 @@ void SimBridge::publish_imu() {
 void SimBridge::publish_gps() {
     constexpr double DT = 0.2;
     const Truth& seen = gps_past_.front();
-    const double x = seen.x + own_drift_x_.step(DT, own_rng_) + common_drift_x_.step(DT, common_rng_) + asv_sim::white(gps_white_m_, own_rng_);
-    const double y = seen.y + own_drift_y_.step(DT, own_rng_) + common_drift_y_.step(DT, common_rng_) + asv_sim::white(gps_white_m_, own_rng_);
+    const double x = seen.x + own_drift_x_.step(DT, own_rng_) + common_drift_x_.step(DT, common_rng_) + sim_bridge::white(gps_white_m_, own_rng_);
+    const double y = seen.y + own_drift_y_.step(DT, own_rng_) + common_drift_y_.step(DT, common_rng_) + sim_bridge::white(gps_white_m_, own_rng_);
 
     double lat, lon, h;
     local_proj_.Reverse(x, y, 0.0, lat, lon, h);
@@ -117,8 +119,8 @@ void SimBridge::publish_gps() {
     fix_msg.position_covariance_type = sensor_msgs::msg::NavSatFix::COVARIANCE_TYPE_APPROXIMATED;
     gps_fix_pub_->publish(fix_msg);
 
-    const double v_east = seen.v_east + asv_sim::white(gps_vel_white_, own_rng_);
-    const double v_north = seen.v_north + asv_sim::white(gps_vel_white_, own_rng_);
+    const double v_east = seen.v_east + sim_bridge::white(gps_vel_white_, own_rng_);
+    const double v_north = seen.v_north + sim_bridge::white(gps_vel_white_, own_rng_);
     const double cy = std::cos(measured_yaw_), sy = std::sin(measured_yaw_);
 
     geometry_msgs::msg::TwistWithCovarianceStamped vel_msg;

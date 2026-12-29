@@ -4,13 +4,12 @@
   python3 run_batch.py --plan ../config/plan_example.yaml --out results/first --jobs 8
 
 Runs that already finished are skipped, so the same command continues after an interruption.
-To see how far it is, type `ros2 run asv_sim progress.py` in any other terminal.
+To see how far it is, type `ros2 run sim_bridge progress.py` in any other terminal.
 """
 import argparse
 import json
 import pathlib
 import queue
-import signal
 import threading
 import time
 
@@ -31,10 +30,15 @@ def finished(out):
     return result["ok"] and result["kept_up"]
 
 
+def seeds_of(plan):
+    seeds = plan["seeds"]       # a list, or {from: 1, to: 50}
+    return range(seeds["from"], seeds["to"] + 1) if isinstance(seeds, dict) else seeds
+
+
 def jobs_of(plan, out):
     for name, condition in plan["conditions"].items():
         condition = condition or {}
-        for seed in plan["seeds"]:
+        for seed in seeds_of(plan):
             settings = cfg.load(plan.get("config", []) + condition.get("config", []))
             for change in (plan.get("set") or {}, condition.get("set") or {}, {"run": {"seed": seed}}):
                 settings = cfg.merge(settings, change)
@@ -57,10 +61,6 @@ def cost(settings):
     return (settings["run"]["arm_at_s"] + settings["run"]["duration_s"]) / settings["run"]["speed"] + 15
 
 
-def ask_to_stop(*_):
-    raise KeyboardInterrupt
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--plan", required=True)
@@ -78,6 +78,7 @@ def main():
     print(f"{len(every)} runs in the plan, {len(every) - len(todo)} already done, {len(todo)} to go")
     if args.dry_run or not todo:
         return
+    run_one.check_build()
     out.mkdir(parents=True, exist_ok=True)
     (out / "plan.yaml").write_text(pathlib.Path(args.plan).read_text())
 
@@ -85,7 +86,7 @@ def main():
     for job in todo:
         waiting.put(job)
     begin, skipped = time.time(), len(every) - len(todo)
-    count = {"done": 0, "failed": 0, "cost": 0.0}
+    count = {"done": 0, "failed": 0, "broken": 0, "cost": 0.0}
     whole = sum(cost(settings) for _, _, settings, _ in todo)
 
     def report(finished_all=False):
@@ -120,25 +121,20 @@ def main():
                 count["done"] += 1
                 count["cost"] += cost(settings)
                 count["failed"] += not good
+                count["broken"] += not result["ok"]
                 state = "ok" if good else "PC TOO SLOW" if result["ok"] else "FAILED " + result["error"]
+                if count["done"] == count["broken"] >= 3 and not run_one.CANCEL.is_set():
+                    run_one.CANCEL.set()
+                    print("the first three runs all failed, so the rest would too; stopping")
                 print(f"[{skipped + count['done']}/{len(every)}] {name} seed {seed}: {state}", flush=True)
 
-    for sig in (signal.SIGINT, signal.SIGTERM):     # Ctrl-C and `kill` both clean up, also when started in the background
-        signal.signal(sig, ask_to_stop)
-    workers = [threading.Thread(target=worker, args=(slot,)) for slot in range(args.jobs)]
-    for w in workers:
-        w.start()
     try:
-        while any(w.is_alive() for w in workers):
-            report()
-            time.sleep(1.0)
-    except KeyboardInterrupt:
-        print("stopping; the same command continues from here")
-        run_one.CANCEL.set()
-        for w in workers:
-            w.join()
+        run_one.run_threads([threading.Thread(target=worker, args=(slot,)) for slot in range(args.jobs)], report)
     finally:
         report(finished_all=True)
+    if run_one.CANCEL.is_set():
+        print("the same command continues from here")
+        return
     print("next: python3 summarize.py", args.out)
 
 

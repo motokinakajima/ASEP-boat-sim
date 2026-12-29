@@ -3,7 +3,7 @@
 #include <cmath>
 #include <vector>
 
-namespace asv_sim {
+namespace sim_bridge {
 
     // Same formula as scalar_source. Used only when the field is measured at the true position.
     struct GaussianField {
