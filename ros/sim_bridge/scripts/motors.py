@@ -5,12 +5,12 @@ import numpy as np
 
 WINDOW_S = 40.0
 SOME_USE = 0.05     # a motor that was used less than this (1 = full ahead) tells nothing
-CLEAR_USE = 0.2     # used this much, working motors gave 0.3 to 1.1 of the expected effect in 448 windows, dead ones about 0
-DEAD, WORKS = 0.15, 0.3
+CLEAR_USE = 0.2     # used this much, a motor shows clearly whether it works
+DEAD, WORKS = 0.15, 0.3     # of the expected effect; working motors mostly give 0.4 to 1.1, dead ones about 0
 
-# Used less than CLEAR_USE, a motor can seem dead and be fine. A boat that hardly moves is steered by small, quick commands,
-# and the recording has only one in five of them: the same 10 s gave 0.08 from the recording and 0.67 from all commands.
-# A link to Gazebo that breaks does not come back. So such a motor is forgiven if it is used more and works in a later window.
+# One window alone proves nothing. A boat that is steered by quick commands is recorded with only one in five of them, and then
+# a working motor can seem dead for 40 s: that happened about once in 2000 windows in the 300 runs of 12/29, and again in a
+# repeat here. But a link to Gazebo that breaks never comes back. So a motor that works in any later window is fine.
 
 
 def strength(pwm, thruster):
@@ -32,7 +32,7 @@ def dead(csv_path, settings):
     port, starboard = (middle(strength(rows[f"pwm_{side}"], settings["thruster"])) for side in ("port", "starboard"))
     turning, faster, t = middle(rows["w"]), np.diff(rows["w"]) / np.diff(rows["t"]), rows["t"][1:]
     starts = np.arange(t[0], max(t[-1] - 0.5 * WINDOW_S, t[0] + 0.1), WINDOW_S)
-    suspect, sure = {}, False       # motor: when it began to seem dead
+    suspect = {}        # motor: when it began to seem dead
     for start in starts:
         now = (t >= start) & (t < start + WINDOW_S)
         push = np.maximum(np.abs(port[now]), np.abs(starboard[now]))
@@ -48,9 +48,6 @@ def dead(csv_path, settings):
             effect = alone @ faster[now] / (alone @ alone) / full
             if effect < DEAD:
                 suspect.setdefault(side, start)
-                sure = sure or alone.std() >= CLEAR_USE
             elif effect >= WORKS and alone.std() >= CLEAR_USE:
                 suspect.pop(side, None)
-        if sure:
-            break
     return [f"the {side} motor does not work at {start:.0f} s" for side, start in suspect.items()]
