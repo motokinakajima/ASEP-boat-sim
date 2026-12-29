@@ -1,6 +1,6 @@
 # 11/12の自律2回と比べるための計画。同じ場、同じ手法、同じ出発点で、船と誤差だけを50通りに変える。
 # 自律の記録から使ったのは、出発点と、非常停止がかかるまでの長さだけ。
-config: [real.yaml, bno_broken.yaml]
+config: [real.yaml]
 seeds: {from: 1, to: 50}
 set:
   start: {random_yaw: true}      # 向きの記録は信用できないので、毎回引き直す

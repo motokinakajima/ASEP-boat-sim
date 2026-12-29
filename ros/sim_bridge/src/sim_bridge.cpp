@@ -8,7 +8,6 @@ SimBridge::SimBridge() : Node("sim_bridge"),
     common_rng_(static_cast<uint32_t>(seed_) * 10u),
     own_drift_x_(gps_own_drift_m_, gps_drift_tau_s_), own_drift_y_(gps_own_drift_m_, gps_drift_tau_s_),
     common_drift_x_(gps_common_drift_m_, gps_drift_tau_s_), common_drift_y_(gps_common_drift_m_, gps_drift_tau_s_),
-    yaw_drift_(yaw_drift_rad_, yaw_drift_tau_s_),
     probe_schedule_(probe_period_s_),
     lora_tx_schedule_(lora_period_s_, my_id_ * lora_period_s_ / boat::ids::NUM_IDS),
     ground_station_schedule_(lora_ground_station_ ? lora_period_s_ : 0.0) {
@@ -77,9 +76,7 @@ void SimBridge::truth_callback(const nav_msgs::msg::Odometry::SharedPtr msg) {
 // ---- sensors ----------------------------------------------------------------
 
 void SimBridge::publish_imu() {
-    // The calibration goes bad only while the boat is steering itself and turning a lot.
-    if (armed_sent_) yaw_walk_ += sim_bridge::white(yaw_walk_rad_ * std::sqrt(0.02 / 60.0), own_rng_);
-    measured_yaw_ = truth_.yaw + yaw_offset_rad_ + yaw_walk_ + yaw_drift_.step(0.02, own_rng_) + sim_bridge::white(yaw_white_rad_, own_rng_);
+    measured_yaw_ = truth_.yaw + yaw_offset_rad_ + sim_bridge::white(yaw_white_rad_, own_rng_);
 
     sensor_msgs::msg::Imu msg;
     msg.header.stamp = stamp();

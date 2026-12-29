@@ -70,9 +70,6 @@ spread:                 # 船ごとの個体差の幅。0なら3隻とも設計�
 imu:
   yaw_white_deg: 0.0
   gyro_white_radps: 0.0
-  yaw_walk_deg: 0.0     # 自律に切り替えてから育つずれ。1分後の標準偏差で、時間の平方根で大きくなる(config/bno_broken.yaml)
-  yaw_drift_deg: 0.0    # 最初からでたらめな向きにしたいとき。100くらいにすると、ほぼどの向きにもなる
-  yaw_drift_tau_s: 600.0
 
 gps:
   delay_s: 0.0          # 答えが出てくるまでの遅れ

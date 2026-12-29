@@ -10,6 +10,7 @@ import argparse
 import json
 import pathlib
 import queue
+import sys
 import threading
 import time
 
@@ -28,6 +29,10 @@ def finished(out):
         return False
     result = json.loads(path.read_text())
     return result["ok"] and result["kept_up"]
+
+
+def same_settings(settings, out):
+    return yaml.safe_load((out / "settings.yaml").read_text()) == yaml.safe_load(yaml.safe_dump(settings))
 
 
 def seeds_of(plan):
@@ -75,6 +80,8 @@ def main():
     plan = yaml.safe_load(pathlib.Path(args.plan).read_text())
     every = list(jobs_of(plan, out))
     todo = [job for job in every if not finished(job[3])]
+    if any(finished(job[3]) and not same_settings(job[2], job[3]) for job in every):
+        sys.exit(f"{out} already holds runs with other settings, and the two would get mixed. Give another --out")
     print(f"{len(every)} runs in the plan, {len(every) - len(todo)} already done, {len(todo)} to go")
     if args.dry_run or not todo:
         return

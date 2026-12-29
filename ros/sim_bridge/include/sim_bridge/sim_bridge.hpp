@@ -54,9 +54,6 @@ private:
 
     const double yaw_white_rad_ = this->declare_parameter("imu.yaw_white_deg", 0.0) * M_PI / 180.0;
     const double yaw_offset_rad_ = this->declare_parameter("imu.yaw_offset_deg", 0.0) * M_PI / 180.0;
-    const double yaw_walk_rad_ = this->declare_parameter("imu.yaw_walk_deg", 0.0) * M_PI / 180.0;
-    const double yaw_drift_rad_ = this->declare_parameter("imu.yaw_drift_deg", 0.0) * M_PI / 180.0;
-    const double yaw_drift_tau_s_ = this->declare_parameter("imu.yaw_drift_tau_s", 600.0);
     const double gyro_white_ = this->declare_parameter("imu.gyro_white_radps", 0.0);
 
     const double gps_delay_s_ = this->declare_parameter("gps.delay_s", 0.0);
@@ -84,7 +81,6 @@ private:
     struct Truth { double t = 0.0, x = 0.0, y = 0.0, yaw = 0.0, v_east = 0.0, v_north = 0.0, w = 0.0; };
     Truth truth_;
     double measured_yaw_ = 0.0;
-    double yaw_walk_ = 0.0;
     int truth_count_ = 0;
     bool armed_sent_ = false;
     size_t replay_next_ = 0;
@@ -93,7 +89,7 @@ private:
 
     std::mt19937 own_rng_;      // different on every boat
     std::mt19937 common_rng_;   // the same on every boat: the part of the GPS error they share
-    sim_bridge::Drift own_drift_x_, own_drift_y_, common_drift_x_, common_drift_y_, yaw_drift_;
+    sim_bridge::Drift own_drift_x_, own_drift_y_, common_drift_x_, common_drift_y_;
     std::deque<Truth> gps_past_;    // the GPS answers a little late, so remember where the boat was
 
     boat::mode::GateState gate_state_ = boat::mode::GateState::TRIPPED;

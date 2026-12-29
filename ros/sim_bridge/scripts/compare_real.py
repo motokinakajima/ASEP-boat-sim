@@ -5,6 +5,7 @@
 
 real_november.csv has the columns condition, boat, t, x, y, value: the position that each boat believed in and the
 field value that it used there. The simulated boats are judged by the same two things, never by their true position.
+In November the calibration of the real compasses was not fixed yet. The simulated ones are fixed, so a gap can come from that too.
 
 How the verdict works, for each curve below:
   1. At every second, take the middle of the simulated runs and the band that holds 90% of them.

@@ -13,7 +13,6 @@
 |---|---|
 | 設定を変えたい | `config/default.yaml`。全部の値と、その根拠がここにある |
 | 実機らしい誤差と個体差 | `config/real.yaml`。defaultの上に重ねる |
-| 11月のBNOの狂い | `config/bno_broken.yaml`。11/12の記録と比べるときだけ重ねる |
 | 11/12の自律2回と比べる計画 | `config/plan_november.yaml`。同じ出発点から50本ずつ |
 | センサー、推進器、LoRaをどう真似ているか | `src/sim_bridge.cpp`。上から順に、センサー、モーター、地上局、LoRa |
 | 船の形と水の抵抗 | `worlds/boat.sdf.in` |
@@ -77,9 +76,9 @@ ros2 run sim_bridge progress.py
 11/12の自律2回との比較は、次の3行です。`real_november.csv`は実機の記録なので、公開のこのリポジトリには入れていません。
 
 ```sh
-python3 run_batch.py --plan ../config/plan_november.yaml --out ~/asep_sim_results/november --jobs 16
-python3 pack.py ~/asep_sim_results/november
-python3 compare_real.py ~/asep_sim_results/november.zip --real real_november.csv --out november.png
+python3 run_batch.py --plan ../config/plan_november.yaml --out ~/asep_sim_results/november_bno_fixed --jobs 20
+python3 pack.py ~/asep_sim_results/november_bno_fixed
+python3 compare_real.py ~/asep_sim_results/november_bno_fixed.zip --real real_november.csv --out november.png
 ```
 
 途中で止めたいときは、`run_batch.py`の端末でCtrl-C。同じコマンドをもう一度打つと、終わった分を飛ばして続きから始まります。
@@ -123,15 +122,9 @@ python3 settings.py --config real.yaml --set run.seed=3
 
 どれも標準偏差の2倍より外は出しません。
 
-## 11月のBNOの狂い
-
-手動の区間で、送った指令と実際に進んだ向きから、BNOの向きが何度ずれていたかを逆算できます。
-ずれは2回目の自律の直前には3隻とも16度以内で、自律が終わった直後には6回のうち5回で40度を超えていました。
-そこで`bno_broken.yaml`は、自律に切り替えてからずれが少しずつ育つ形にしています。1分後の標準偏差が64度です。
-最初からでたらめにしたいときは、代わりに`imu.yaw_drift_deg`を100くらいにします。
-
 ## 知っておくこと
 
+- BNOのキャリブレーションは、地上で済ませて固定してある前提です。向きの誤差は、取り付けのずれと細かいばらつきだけです。11月の実機は固定していなかったので、記録とシムの差には、そのぶんが入っているかもしれません。
 - `run_batch.py`は、PCが遅くてノードが追いつかなかった回を失敗として扱い、次に同じコマンドを打ったときに回し直します。
 - 船の中の時計は0.02秒刻みで進みます。そのためEKFは、実機の毎秒30回に対して29回ほど動きます。
 - 風と波は入っていません。11/12の停止中の船は200秒で数m動いて見えましたが、風で流されたのかGPSの漂いなのかは、記録からは分けられませんでした。水の流れは`current`で足せます。

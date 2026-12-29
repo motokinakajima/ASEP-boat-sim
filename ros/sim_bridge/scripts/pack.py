@@ -4,7 +4,7 @@
   python3 pack.py ~/asep_sim_results/november        writes ~/asep_sim_results/november.zip
 
 Inside: tracks.csv (every boat once a second, t = 0 when the autonomy starts), runs.csv (one line per run),
-plan.yaml, and the end of the log of every run that failed."""
+plan.yaml, all the settings of the first run of every condition, and the end of the log of every run that failed."""
 import csv
 import io
 import json
@@ -29,11 +29,12 @@ def table(rows):
 
 def main():
     top = pathlib.Path(sys.argv[1]).expanduser().resolve()
-    tracks, runs, logs = [], [], {}
+    tracks, runs, logs, settings = [], [], {}, {}
     for path in sorted(top.glob("*/seed_*/run.json")):
         folder, result = path.parent, json.loads(path.read_text())
         name = {"condition": path.parts[-3], "seed": int(path.parts[-2].split("_")[1])}
         good = result["ok"] and result["kept_up"]
+        settings.setdefault(name["condition"], (folder / "settings.yaml").read_text())
         runs.append({**name, "good": good, **{k: result.get(k) for k in ("times_real_time", "pwm_hz", "desired_hz", "error")}})
         if not good:
             logs["_".join(map(str, name.values())) + ".log"] = "\n".join((folder / "log.txt").read_text(errors="replace").splitlines()[-60:])
@@ -54,6 +55,8 @@ def main():
         pack.writestr("tracks.csv", table(tracks))
         pack.writestr("runs.csv", table(runs))
         pack.write(top / "plan.yaml", "plan.yaml")
+        for name, text in settings.items():
+            pack.writestr(f"settings/{name}.yaml", text)
         for name, text in logs.items():
             pack.writestr(f"failed/{name}", text)
     print(f"{sum(r['good'] for r in runs)} good runs, {len(logs)} failed")

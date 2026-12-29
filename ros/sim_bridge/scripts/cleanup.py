@@ -11,6 +11,7 @@ import collections
 import os
 import pathlib
 import signal
+import sys
 import time
 
 PARTITION = (b"GZ_PARTITION=sim_bridge_", b"GZ_PARTITION=asv_")     # see run_one.py; the second is the name used before 12/29
@@ -58,8 +59,11 @@ def main():
     print(f"このシミュの処理が{len(found)}個残っています:")
     for name, count in collections.Counter(found.values()).most_common():
         print(f"  {count:4d}  {name}")
-    if not args.yes and input("全部止めますか？ [y/N] ").strip().lower() != "y":
-        return
+    if not args.yes:
+        if not sys.stdin.isatty():
+            sys.exit("答える人のいない端末なので、何も止めていません。止めるなら --yes を付けてください。")
+        if input("全部止めますか？ [y/N] ").strip().lower() != "y":
+            return
     for sig, wait_s in ((signal.SIGTERM, 5), (signal.SIGKILL, 3)):
         send(sig)
         end = time.time() + wait_s
