@@ -1,5 +1,8 @@
 #include "sim_bridge/sim_bridge.hpp"
 
+#include <filesystem>
+#include <fstream>
+
 using std::placeholders::_1;
 
 SimBridge::SimBridge() : Node("sim_bridge"),
@@ -34,7 +37,13 @@ SimBridge::SimBridge() : Node("sim_bridge"),
     clock_pub_ = this->create_publisher<rosgraph_msgs::msg::Clock>("/clock", rclcpp::ClockQoS());
 
     motor_pwm_sub_ = this->create_subscription<msgs::msg::MotorPwm>("cmd/motor_pwm", latest, std::bind(&SimBridge::motor_pwm_callback, this, _1));
-    config_sub_ = this->create_subscription<msgs::msg::Config>("config", latched, std::bind(&SimBridge::config_callback, this, _1));
+    // mode_manager says "open the gate" in a single message, and 0.1 s later it says "no" again. On a busy PC both can
+    // arrive before we look, so keep more than the last one.
+    config_sub_ = this->create_subscription<msgs::msg::Config>("config", rclcpp::QoS(rclcpp::KeepLast(100)).transient_local().reliable(),
+        std::bind(&SimBridge::config_callback, this, _1));
+    mode_sub_ = this->create_subscription<msgs::msg::Mode>("mode", latched, [this](const msgs::msg::Mode::SharedPtr msg) {
+        in_mode_ = msg->armed == static_cast<uint8_t>(boat::mode::ArmedState::ARMED) && msg->mode == static_cast<uint8_t>(start_mode());
+    });
     filtered_sub_ = this->create_subscription<sensor_msgs::msg::NavSatFix>("gps/filtered", latest,
         [this](const sensor_msgs::msg::NavSatFix::SharedPtr msg) { self_entry_ = *msg; });
     lora_sub_ = this->create_subscription<sensor_msgs::msg::NavSatFix>("/lora", gazebo, std::bind(&SimBridge::lora_callback, this, _1));
@@ -61,6 +70,7 @@ void SimBridge::truth_callback(const nav_msgs::msg::Odometry::SharedPtr msg) {
     clock_pub_->publish(clock_msg);
 
     const double t = truth_.t;
+    check_links();
     gps_past_.push_back(truth_);
     while (gps_past_.size() > 1 && gps_past_[1].t <= t - gps_delay_s_ + 1e-9) gps_past_.pop_front();
 
@@ -69,8 +79,31 @@ void SimBridge::truth_callback(const nav_msgs::msg::Odometry::SharedPtr msg) {
     if (probe_schedule_.due(t)) publish_probe();
     if (lora_tx_schedule_.due(t)) lora_transmit();
     lora_receive();
-    if (!armed_sent_ && t >= arm_at_s_) send_start_commands();
-    if (armed_sent_) send_replay_commands();
+    // Like the person at the ground station: press again until the boat has really started.
+    if (t >= arm_at_s_ && !running() && start_schedule_.due(t)) send_start_commands();
+    if (started_at_ >= 0.0) send_replay_commands();
+}
+
+// ---- links to Gazebo --------------------------------------------------------
+
+// run_one.py waits for this file, and gives up on the run as soon as it names a problem.
+void SimBridge::check_links() {
+    if (links_.pushing()) {
+        const auto thrust = links_.step(truth_.t, truth_.w);
+        std_msgs::msg::Float64 port, starboard;
+        port.data = thrust.port;
+        starboard.data = thrust.starboard;
+        thrust_port_pub_->publish(port);
+        thrust_starboard_pub_->publish(starboard);
+    }
+    std::string problem = links_.problem(truth_.t);
+    if (started_at_ >= 0.0 && !running() && truth_.t > started_at_ + 5.0) problem = "it does not take the start command";
+    const std::string report = !problem.empty() ? "boat" + std::to_string(my_id_) + ": " + problem : links_.passed() ? "ok" : "";
+    if (report == links_report_) return;
+    links_report_ = report;
+    const std::string path = out_dir_ + "/links_" + std::to_string(my_id_);
+    std::ofstream(path + ".part") << report;
+    std::filesystem::rename(path + ".part", path);      // so that nobody reads half a line
 }
 
 // ---- sensors ----------------------------------------------------------------
@@ -140,6 +173,7 @@ void SimBridge::publish_probe() {
 // ---- motors -----------------------------------------------------------------
 
 void SimBridge::motor_pwm_callback(const msgs::msg::MotorPwm::SharedPtr msg) {
+    if (links_.pushing()) return;
     std_msgs::msg::Float64 port, starboard;
     port.data = pwm_to_thrust(msg->pwm_port, port_gain_);
     starboard.data = pwm_to_thrust(msg->pwm_starboard, starboard_gain_);
@@ -185,10 +219,10 @@ void SimBridge::send_start_commands() {
 
     wirelink::msg::lora::SetMode set_mode;
     set_mode.rx_id = my_id_;
-    set_mode.mode = static_cast<uint8_t>(replay_t_.empty() ? boat::mode::Mode::AUTONOMOUS : boat::mode::Mode::MANUAL);
+    set_mode.mode = static_cast<uint8_t>(start_mode());
     set_mode.armed = static_cast<uint8_t>(boat::mode::ArmedState::ARMED);
     send_command(set_mode);
-    armed_sent_ = true;
+    if (started_at_ < 0.0) started_at_ = truth_.t;
 }
 
 // The stick movements of a recorded drive. mode_manager holds the last one until the next arrives.
@@ -219,6 +253,7 @@ void SimBridge::lora_transmit() {
 void SimBridge::lora_callback(const sensor_msgs::msg::NavSatFix::SharedPtr msg) {
     const int from = std::atoi(msg->header.frame_id.c_str());
     if (from == my_id_ || !boat::ids::is_valid_boat_id(from)) return;
+    links_.heard(static_cast<uint8_t>(from), truth_.t);
     if (std::uniform_real_distribution<double>(0.0, 1.0)(own_rng_) < lora_loss_) return;
 
     msgs::msg::Peer peer;

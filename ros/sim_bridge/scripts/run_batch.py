@@ -28,7 +28,7 @@ def finished(out):
     if not path.exists():
         return False
     result = json.loads(path.read_text())
-    return result["ok"] and result["kept_up"]
+    return result["ok"] and result["kept_up"] and "tries" in result     # without "tries" it is from before 12/29, when nobody checked the links
 
 
 def same_settings(settings, out):
@@ -93,7 +93,7 @@ def main():
     for job in todo:
         waiting.put(job)
     begin, skipped = time.time(), len(every) - len(todo)
-    count = {"done": 0, "failed": 0, "broken": 0, "cost": 0.0}
+    count = {"done": 0, "again": 0, "failed": 0, "broken": 0, "cost": 0.0}
     whole = sum(cost(settings) for _, _, settings, _ in todo)
 
     def report(finished_all=False):
@@ -129,7 +129,9 @@ def main():
                 count["cost"] += cost(settings)
                 count["failed"] += not good
                 count["broken"] += not result["ok"]
-                state = "ok" if good else "PC TOO SLOW" if result["ok"] else "FAILED " + result["error"]
+                again = f" (try {result['tries']}; before that: {'; '.join(result['earlier_tries'])})" if result["earlier_tries"] and result["ok"] else ""
+                count["again"] += bool(again)
+                state = "ok" + again if good else "PC TOO SLOW" if result["ok"] else "FAILED " + result["error"]
                 if count["done"] == count["broken"] >= 3 and not run_one.CANCEL.is_set():
                     run_one.CANCEL.set()
                     print("the first three runs all failed, so the rest would too; stopping")
@@ -142,6 +144,9 @@ def main():
     if run_one.CANCEL.is_set():
         print("the same command continues from here")
         return
+    print(f"{len(every) - count['failed']} of {len(every)} good; {count['again']} of them needed more than one try")
+    if count["failed"]:
+        sys.exit(f"{count['failed']} failed; the same command tries only those again")
     print("next: python3 summarize.py", args.out)
 
 

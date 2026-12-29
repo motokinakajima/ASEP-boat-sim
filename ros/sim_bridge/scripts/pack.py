@@ -35,7 +35,8 @@ def main():
         name = {"condition": path.parts[-3], "seed": int(path.parts[-2].split("_")[1])}
         good = result["ok"] and result["kept_up"]
         settings.setdefault(name["condition"], (folder / "settings.yaml").read_text())
-        runs.append({**name, "good": good, **{k: result.get(k) for k in ("times_real_time", "pwm_hz", "desired_hz", "error")}})
+        runs.append({**name, "good": good, **{k: result.get(k) for k in ("times_real_time", "pwm_hz", "desired_hz", "tries", "commit", "error")},
+                     "earlier_tries": " | ".join(result.get("earlier_tries", []))})
         if not good:
             logs["_".join(map(str, name.values())) + ".log"] = "\n".join((folder / "log.txt").read_text(errors="replace").splitlines()[-60:])
             continue
@@ -59,7 +60,7 @@ def main():
             pack.writestr(f"settings/{name}.yaml", text)
         for name, text in logs.items():
             pack.writestr(f"failed/{name}", text)
-    print(f"{sum(r['good'] for r in runs)} good runs, {len(logs)} failed")
+    print(f"{sum(r['good'] for r in runs)} good runs, {len(logs)} failed, {sum((r['tries'] or 1) > 1 for r in runs)} needed more than one try")
     print(f"{out}  {out.stat().st_size / 1e6:.1f} MB")
 
 

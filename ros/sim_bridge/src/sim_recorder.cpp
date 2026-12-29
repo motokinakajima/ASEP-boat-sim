@@ -20,6 +20,7 @@ public:
         stop_at_s_ = this->declare_parameter("stop_at_s", 0.0);
         expected_nodes_ = this->declare_parameter("expected_nodes", std::vector<std::string>{});
         ready_path_ = dir + "/ready_" + id;
+        recording_path_ = dir + "/recording_" + id;
         timing_path_ = dir + "/timing_" + id + ".json";
 
         csv_.open(dir + "/boat" + id + ".csv");
@@ -49,7 +50,7 @@ public:
 
 private:
     double period_, stop_at_s_, next_ = 0.0;
-    std::string ready_path_, timing_path_;
+    std::string ready_path_, recording_path_, timing_path_;
     std::vector<std::string> expected_nodes_;
     std::ofstream csv_;
 
@@ -86,6 +87,7 @@ private:
             ++truth_count_;
             estimate_age_sum_ += t - rclcpp::Time(estimate_.header.stamp).seconds();
         }
+        if (next_ == 0.0) std::ofstream(recording_path_) << "recording\n";
         if (t + 1e-9 >= next_) {
             while (next_ <= t + 1e-9) next_ += period_;
             const auto& p = msg->pose.pose.position;

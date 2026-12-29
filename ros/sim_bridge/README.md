@@ -22,6 +22,7 @@
 | 結果を表にする | `scripts/summarize.py` |
 | 結果を小さなzipにして渡す | `scripts/pack.py` |
 | 実機の走りがシムのばらつきの中に入るか | `scripts/compare_real.py`。判定のしかたはファイルの先頭にある |
+| Gazeboとのつながりの確認 | `include/sim_bridge/link_check.hpp`と`scripts/motors.py` |
 | PCが何本まで耐えるか | `scripts/bench.py` |
 | 残ってしまった処理を片付ける | `scripts/cleanup.py` |
 
@@ -76,13 +77,33 @@ ros2 run sim_bridge progress.py
 11/12の自律2回との比較は、次の3行です。`real_november.csv`は実機の記録なので、公開のこのリポジトリには入れていません。
 
 ```sh
-python3 run_batch.py --plan ../config/plan_november.yaml --out ~/asep_sim_results/november_bno_fixed --jobs 20
-python3 pack.py ~/asep_sim_results/november_bno_fixed
-python3 compare_real.py ~/asep_sim_results/november_bno_fixed.zip --real real_november.csv --out november.png
+python3 run_batch.py --plan ../config/plan_november.yaml --out ~/asep_sim_results/november_links --jobs 20
+python3 pack.py ~/asep_sim_results/november_links
+python3 compare_real.py ~/asep_sim_results/november_links.zip --real real_november.csv --out november.png
 ```
 
 途中で止めたいときは、`run_batch.py`の端末でCtrl-C。同じコマンドをもう一度打つと、終わった分を飛ばして続きから始まります。
 端末ごと閉じたりして、Gazeboやノードが残ってしまったときは、`python3 cleanup.py`がこのシミュの処理だけを探して止めます。
+
+## つながりの確認
+
+12/29に100本を同時に20本ずつ回したとき、67本で「モーターが効かない船」か「ほかの船に位置が届かない船」が出ました。
+どのノードもエラーを出さず、計算も50 Hzで回っていたので、結果だけ見ても気づけません。原因は2つです。
+
+- **Gazeboとの接続の合図が捨てられる。** Gazeboの通信は、つながったことを1回だけUDPで知らせ、届かなくても送り直しません。どの回も同じポートを使うので、同時にたくさん始めると合図が混み合い、OSが捨てます。捨てられた線は、その回の最後まで切れたままです。いまは回ごとにポートを分け、始める本数も絞っています。
+- **発進の合図が一瞬しか出ない。** `mode_manager`が「ゲートを開けて」と言うのは0.1秒だけです。PCが忙しいと、読む前に次の「閉じたまま」で上書きされます。いまは`sim_bridge`が古い分も読み、発進するまで0.5秒ごとに押し直します。実機でも同じことは起こりえます。
+
+直したうえで、毎回かならず確かめます。
+
+1. 時計が動き出して1秒後と4秒後に、左右のモーターを0.05 Nで0.4秒ずつ押し、船が正しい側へ回るかを見ます。向きは0.3度ほど変わり、2回目でほぼ戻ります。
+2. ほかの2隻からLoRaが届くかを見ます。走っている間も、5秒とぎれたら切れたとみなします。
+3. 自律に切り替えたとき、本当に発進したかを見ます。
+4. 終わったあと、船の動きから、両方のモーターが最後まで効いていたかを計算します(`scripts/motors.py`)。
+
+どれかがだめなら、その回を捨てて**同じ種と同じ設定で**3回まで始め直します。何回目で成功したかと、前の回がだめだった理由は`run.json`の`tries`と`earlier_tries`に残り、だめだった回の記録は`failed_try_1`のようなフォルダに残ります。
+3回ともだめなら失敗として数え、残りを続けます。同じコマンドをもう一度打つと、失敗した回だけやり直します。
+
+`gz topic`などで中をのぞくときは、`GZ_PARTITION`に加えて`GZ_DISCOVERY_MSG_PORT`と`GZ_DISCOVERY_SRV_PORT`も、その回と同じ値にします。
 
 ## 船をどう実機に合わせたか
 

@@ -22,6 +22,7 @@
   <node pkg="sim_bridge" exec="sim_bridge" name="sim_bridge" output="screen">
     <param from="$(var params)"/>
     <param name="my_id" value="$(env BOAT_ID)"/>
+    <param name="out_dir" value="$(var out_dir)"/>
     <param name="use_sim_time" value="false"/>
   </node>
 

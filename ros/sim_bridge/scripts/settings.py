@@ -9,6 +9,7 @@ import json
 import math
 import pathlib
 import random
+import subprocess
 
 import yaml
 
@@ -42,6 +43,12 @@ def load(files=(), sets=()):
             change = {part: change}
         settings = merge(settings, change)
     return settings
+
+
+def commit():
+    """Which version of the code this is; "+" at the end means that something was changed after it."""
+    git = lambda *a: subprocess.run(["git", "-C", str(PACKAGE), *a], capture_output=True, text=True).stdout.strip()
+    return git("rev-parse", "--short", "HEAD") + ("+" if git("status", "--porcelain", "--untracked-files=no", ".") else "") or "unknown"
 
 
 def bringup_dir():
@@ -151,6 +158,8 @@ def ros_params(settings, boat):
         bridge.update(flatten(name, values))
     bridge.update(field(settings))
     bridge.update(replay(settings, boat))
+    # How fast the test push of link_check.hpp (0.05 N for 0.4 s) turns this boat.
+    bridge["links.push_turns_radps"] = 0.05 * 0.4 * settings["boat"]["prop_spacing"] / 2.0 / (settings["boat"]["izz"] * mine["mass"] / settings["boat"]["mass"])
 
     nodes = {
         "sim_bridge": bridge,

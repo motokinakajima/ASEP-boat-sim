@@ -6,11 +6,13 @@
 #include <wirelink/wirelink.h>
 
 #include "sim_bridge/gaussian_field.hpp"
+#include "sim_bridge/link_check.hpp"
 #include "sim_bridge/noise.hpp"
 
 #include "geometry_msgs/msg/twist_with_covariance_stamped.hpp"
 #include "msgs/msg/command_frame.hpp"
 #include "msgs/msg/config.hpp"
+#include "msgs/msg/mode.hpp"
 #include "msgs/msg/motor_pwm.hpp"
 #include "msgs/msg/peer_table.hpp"
 #include "nav_msgs/msg/odometry.hpp"
@@ -23,6 +25,7 @@
 #include <deque>
 #include <optional>
 #include <random>
+#include <string>
 #include <vector>
 
 // Takes the place of mcu_bridge + the ESP32 + the sensors.
@@ -77,12 +80,17 @@ private:
     const std::vector<double> replay_lin_ = this->declare_parameter("replay.lin", std::vector<double>{});
     const std::vector<double> replay_ang_ = this->declare_parameter("replay.ang", std::vector<double>{});
 
+    const std::string out_dir_ = this->declare_parameter("out_dir", std::string("."));
+    sim_bridge::LinkCheck links_{my_id_, this->declare_parameter("links.push_turns_radps", 0.0), lora_period_s_};
+    std::string links_report_;
+
     // ---- state ----
     struct Truth { double t = 0.0, x = 0.0, y = 0.0, yaw = 0.0, v_east = 0.0, v_north = 0.0, w = 0.0; };
     Truth truth_;
     double measured_yaw_ = 0.0;
     int truth_count_ = 0;
-    bool armed_sent_ = false;
+    double started_at_ = -1.0;          // when the start commands were sent first, or -1
+    bool in_mode_ = false;              // mode_manager has taken the start command
     size_t replay_next_ = 0;
 
     GeographicLib::LocalCartesian local_proj_;
@@ -100,6 +108,7 @@ private:
     sim_bridge::Schedule probe_schedule_;
     sim_bridge::Schedule lora_tx_schedule_;
     sim_bridge::Schedule ground_station_schedule_;
+    sim_bridge::Schedule start_schedule_{0.5};
 
     std::optional<sensor_msgs::msg::NavSatFix> self_entry_;
     struct InFlight { double arrives_at; uint8_t from; std::optional<msgs::msg::Peer> peer; };   // no peer: the ground station
@@ -111,6 +120,7 @@ private:
     rclcpp::Subscription<sensor_msgs::msg::NavSatFix>::SharedPtr lora_sub_;
     rclcpp::Subscription<msgs::msg::MotorPwm>::SharedPtr motor_pwm_sub_;
     rclcpp::Subscription<msgs::msg::Config>::SharedPtr config_sub_;
+    rclcpp::Subscription<msgs::msg::Mode>::SharedPtr mode_sub_;
     rclcpp::Subscription<sensor_msgs::msg::NavSatFix>::SharedPtr filtered_sub_;
 
     // ---- same topics as mcu_bridge ----
@@ -132,6 +142,7 @@ private:
     void config_callback(const msgs::msg::Config::SharedPtr msg);
     void lora_callback(const sensor_msgs::msg::NavSatFix::SharedPtr msg);
 
+    void check_links();
     void publish_imu();
     void publish_gps();
     void publish_probe();
@@ -140,6 +151,8 @@ private:
     void lora_transmit();
     void lora_receive();
 
+    bool running() const { return in_mode_ && gate_state_ == boat::mode::GateState::ENABLED; }
+    boat::mode::Mode start_mode() const { return replay_t_.empty() ? boat::mode::Mode::AUTONOMOUS : boat::mode::Mode::MANUAL; }
     void send_start_commands();
     void send_replay_commands();
     template <class T> void send_command(T command);
